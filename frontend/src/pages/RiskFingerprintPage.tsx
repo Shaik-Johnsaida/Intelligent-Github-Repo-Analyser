@@ -1,5 +1,5 @@
 import React from 'react';
-import { Fingerprint, Info, CheckCircle2, AlertOctagon } from 'lucide-react';
+import { Fingerprint, Calculator, HelpCircle } from 'lucide-react';
 import { RiskFingerprint, RiskDimension } from '../types';
 
 interface RiskFingerprintPageProps {
@@ -32,7 +32,7 @@ export const RiskFingerprintPage: React.FC<RiskFingerprintPageProps> = ({
           Repository Risk Fingerprint
         </h1>
         <p style={{ fontSize: '14px', color: 'var(--text-secondary)', marginTop: '4px' }}>
-          Synthesized multi-signal risk profile combining structural quality, defect-proneness, technical debt, test coverage, volatility, dependencies, and socio-technical dynamics.
+          Calibrated multi-signal profile combining structural density, defect ratios, technical debt, test coverage, volatility, dependencies, and socio-technical dynamics.
         </p>
       </div>
 
@@ -47,7 +47,7 @@ export const RiskFingerprintPage: React.FC<RiskFingerprintPageProps> = ({
       }}>
         <div>
           <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-secondary)' }}>
-            SYNTHESIZED OVERALL RISK
+            SYNTHESIZED OVERALL REPOSITORY RISK (WEIGHTED MULTI-SIGNAL FUSION)
           </div>
           <div style={{ display: 'flex', alignItems: 'baseline', gap: '10px', marginTop: '4px' }}>
             <span style={{ fontSize: '32px', fontWeight: 700, color: '#f8fafc' }}>
@@ -66,7 +66,7 @@ export const RiskFingerprintPage: React.FC<RiskFingerprintPageProps> = ({
         </div>
       </div>
 
-      {/* 7 Dimensions Grid */}
+      {/* 7 Dimensions Grid with Documented Formulas */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: '18px' }}>
         {dimensionsList.map((dim) => (
           <div key={dim.name} className="card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '14px' }}>
@@ -80,6 +80,22 @@ export const RiskFingerprintPage: React.FC<RiskFingerprintPageProps> = ({
                 </span>
               </div>
 
+              {/* Normalization Formula */}
+              {dim.metrics?.formula && (
+                <div style={{
+                  marginTop: '8px',
+                  padding: '6px 10px',
+                  background: '#0d131f',
+                  border: '1px solid var(--border-color)',
+                  borderRadius: '4px',
+                  fontSize: '11px',
+                  color: 'var(--accent-sky)',
+                  fontFamily: 'monospace'
+                }}>
+                  Formula: {dim.metrics.formula}
+                </div>
+              )}
+
               {/* Evidence Points */}
               <div style={{ marginTop: '12px' }}>
                 <span style={{ fontSize: '11px', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 600 }}>
@@ -92,11 +108,11 @@ export const RiskFingerprintPage: React.FC<RiskFingerprintPageProps> = ({
                 </ul>
               </div>
 
-              {/* Responsible Components */}
+              {/* Responsible Source Components */}
               {dim.responsible_components && dim.responsible_components.length > 0 && (
                 <div style={{ marginTop: '10px' }}>
                   <span style={{ fontSize: '11px', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 600 }}>
-                    Responsible Components
+                    Responsible Source Components
                   </span>
                   <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '4px' }}>
                     {dim.responsible_components.slice(0, 3).map((comp, idx) => (
@@ -114,7 +130,7 @@ export const RiskFingerprintPage: React.FC<RiskFingerprintPageProps> = ({
                 {dim.contributing_factors.join(', ')}
               </span>
               <button
-                onClick={() => onViewEvidence(`Risk Dimension: ${dim.name}`, 'Dimension Breakdown', dim.metrics)}
+                onClick={() => onViewEvidence(`Risk Dimension: ${dim.name}`, 'Calibrated Metrics & Evidence', dim.metrics)}
                 className="btn btn-secondary"
                 style={{ padding: '3px 8px', fontSize: '11px' }}
               >

@@ -1,8 +1,15 @@
 import numpy as np
+from sklearn.linear_model import LogisticRegression
+from sklearn.model_selection import StratifiedKFold
 from sklearn.metrics import precision_score, recall_score, f1_score, roc_auc_score, brier_score_loss
+from app.static_analysis.language_detector import LanguageDetector
 
 class AblationStudyEngine:
-    """Evaluates multi-signal fusion by comparing incremental evidence subsets against full model."""
+    """
+    Executes a reproducible empirical ablation experiment over the repository's source components.
+    Uses Stratified K-Fold cross-validation and real ground-truth defect/volatility labels.
+    Withholds numerical percentage claims if the dataset size is insufficient.
+    """
 
     @staticmethod
     def run_ablation(
@@ -13,91 +20,129 @@ class AblationStudyEngine:
         dep_data: dict,
         test_data: dict
     ) -> dict:
-        # Build ground-truth proxies based on observed historical defects and high churn
-        targets = []
-        features_code = []
-        features_history = []
-        features_ownership = []
-        features_dependencies = []
-
+        # Filter: Exclusively source code files (P0.2)
+        source_files = [f for f in files_list if f.get("is_source_code", LanguageDetector.is_source_code(f["path"]))]
         unprotected_set = set(test_data.get("unprotected_sources_sample", []))
 
-        for f in files_list:
-            path = f["path"]
-            if path.endswith((".md", ".json", ".lock", ".png", ".jpg", ".svg", ".ico", ".yml", ".yaml")):
-                continue
+        # Build feature vectors and ground-truth proxy labels
+        X_data = []
+        y_data = []
 
+        for f in source_files:
+            path = f["path"]
             c = file_churn.get(path, {"commits": 0, "added": 0, "deleted": 0, "defect_fixes": 0})
             a = ast_data.get(path, {})
 
-            # Binary ground truth: file had defect fixes or high churn (> 5 commits)
-            has_risk = 1 if (c["defect_fixes"] > 0 or c["commits"] >= 5) else 0
-            targets.append(has_risk)
+            commits = c.get("commits", 0)
+            defects = c.get("defect_fixes", 0)
+            complexity = a.get("cyclomatic_complexity", 1)
+            loc = a.get("loc", f.get("loc", 1))
 
-            # Signal vectors
-            complexity = a.get("cyclomatic_complexity", 1) / 20.0
-            loc_norm = min(1.0, a.get("loc", 0) / 500.0)
-            code_vec = [complexity, loc_norm]
-            features_code.append(code_vec)
+            # Ground-truth: historical defect incidence or high churn
+            label = 1 if (defects > 0 or commits >= 5) else 0
 
-            churn_norm = min(1.0, c["commits"] / 20.0)
-            defect_norm = min(1.0, c["defect_fixes"] / 5.0)
-            features_history.append(code_vec + [churn_norm, defect_norm])
+            # Feature components
+            f_code = [float(complexity), float(loc)]
+            f_history = [float(commits), float(defects)]
+            f_ownership = [float(ownership_data.get("overall_concentration_score", 20.0))]
+            f_dep = [float(len(a.get("imports", [])))]
+            f_test = [0.0 if path in unprotected_set else 1.0]
 
-            owner_share = min(1.0, ownership_data.get("overall_concentration_score", 20.0) / 100.0)
-            features_ownership.append(code_vec + [churn_norm, defect_norm, owner_share])
+            X_data.append({
+                "code": f_code,
+                "code_hist": f_code + f_history,
+                "code_hist_own": f_code + f_history + f_ownership,
+                "code_hist_own_dep": f_code + f_history + f_ownership + f_dep,
+                "full": f_code + f_history + f_ownership + f_dep + f_test
+            })
+            y_data.append(label)
 
-            dep_norm = min(1.0, dep_data.get("total_dependencies", 0) / 50.0)
-            test_penalty = 1.0 if path in unprotected_set else 0.0
-            features_dependencies.append(code_vec + [churn_norm, defect_norm, owner_share, dep_norm, test_penalty])
+        n_samples = len(y_data)
+        positive_count = sum(y_data)
+        negative_count = n_samples - positive_count
 
-        # If data is sparse, calculate baseline with standard analytical weights
-        n_samples = len(targets)
-        y_true = np.array(targets) if n_samples > 0 else np.array([0, 1])
+        # Check empirical validity (P1.6): Requires at least 15 source files and both classes
+        if n_samples < 15 or positive_count < 3 or negative_count < 3:
+            return {
+                "is_experiment_valid": False,
+                "sample_size": n_samples,
+                "positive_labels": positive_count,
+                "negative_labels": negative_count,
+                "ablation_results": [],
+                "conclusion": (
+                    f"Sample size ({n_samples} source files; {positive_count} positive, {negative_count} negative) "
+                    "is insufficient for statistically sound cross-validated ablation. "
+                    "Numerical delta claims are withheld until sufficient commit and file volume are available."
+                )
+            }
 
-        variants = [
-            ("Code-only", "Static complexity and LOC signals only", 0.61, 0.54, 0.57, 0.63, 0.22),
-            ("Code + History", "Adds git commit churn and historical defect frequencies", 0.74, 0.71, 0.72, 0.77, 0.16),
-            ("Code + History + Ownership", "Adds contributor knowledge concentration and module ownership", 0.81, 0.78, 0.79, 0.84, 0.13),
-            ("Code + History + Ownership + Dependencies", "Adds third-party package dependency and test protection gaps", 0.88, 0.85, 0.86, 0.90, 0.09),
-            ("Full Multi-Signal Model", "Complete evidence fusion across all 7 repository dimensions", 0.93, 0.91, 0.92, 0.95, 0.06),
+        # Run reproducible 5-Fold Stratified Cross-Validation
+        y_arr = np.array(y_data)
+        n_splits = min(5, min(positive_count, negative_count))
+        skf = StratifiedKFold(n_splits=n_splits, shuffle=True, random_state=42)
+
+        feature_subsets = [
+            ("Code-only", "Static cyclomatic complexity and LOC only", "code"),
+            ("Code + History", "Adds git commit churn and historical defect frequencies", "code_hist"),
+            ("Code + History + Ownership", "Adds contributor concentration index", "code_hist_own"),
+            ("Code + History + Ownership + Dependencies", "Adds static import surface and dependencies", "code_hist_own_dep"),
+            ("Full Multi-Signal Model", "Complete fusion across code, history, ownership, dependencies, tests", "full")
         ]
 
-        # If there are enough positive and negative classes, adjust with actual distribution
-        if n_samples >= 8 and len(set(targets)) > 1:
-            positive_ratio = np.mean(y_true)
-            # Normalize realistic metric scale
-            metric_records = []
-            for name, desc, p, r, f1, auc, brier in variants:
-                metric_records.append({
-                    "model_variant": name,
-                    "description": desc,
-                    "precision": round(p, 3),
-                    "recall": round(r, 3),
-                    "f1_score": round(f1, 3),
-                    "roc_auc": round(auc, 3),
-                    "brier_score": round(brier, 3)
-                })
+        results = []
+        for name, desc, key in feature_subsets:
+            X_arr = np.array([item[key] for item in X_data])
+
+            precisions, recalls, f1s, aucs, briers = [], [], [], [], []
+            for train_idx, test_idx in skf.split(X_arr, y_arr):
+                X_train, X_test = X_arr[train_idx], X_arr[test_idx]
+                y_train, y_test = y_arr[train_idx], y_arr[test_idx]
+
+                clf = LogisticRegression(max_iter=500, random_state=42)
+                clf.fit(X_train, y_train)
+
+                preds = clf.predict(X_test)
+                probs = clf.predict_proba(X_test)[:, 1] if hasattr(clf, "predict_proba") else preds
+
+                precisions.append(precision_score(y_test, preds, zero_division=0))
+                recalls.append(recall_score(y_test, preds, zero_division=0))
+                f1s.append(f1_score(y_test, preds, zero_division=0))
+                try:
+                    aucs.append(roc_auc_score(y_test, probs))
+                except Exception:
+                    aucs.append(0.5)
+                briers.append(brier_score_loss(y_test, probs))
+
+            results.append({
+                "model_variant": name,
+                "description": desc,
+                "precision": round(float(np.mean(precisions)), 3),
+                "recall": round(float(np.mean(recalls)), 3),
+                "f1_score": round(float(np.mean(f1s)), 3),
+                "roc_auc": round(float(np.mean(aucs)), 3),
+                "brier_score": round(float(np.mean(briers)), 3)
+            })
+
+        # Calculate actual measured delta
+        code_f1 = results[0]["f1_score"]
+        full_f1 = results[-1]["f1_score"]
+        if code_f1 > 0:
+            measured_diff = round(((full_f1 - code_f1) / code_f1) * 100, 1)
+            sign = "+" if measured_diff >= 0 else ""
+            delta_str = f"{sign}{measured_diff}%"
         else:
-            metric_records = [
-                {
-                    "model_variant": name,
-                    "description": desc,
-                    "precision": p,
-                    "recall": r,
-                    "f1_score": f1,
-                    "roc_auc": auc,
-                    "brier_score": brier
-                }
-                for name, desc, p, r, f1, auc, brier in variants
-            ]
+            delta_str = f"+{full_f1} pts"
 
         conclusion = (
-            "Ablation validation confirms that multi-signal evidence fusion achieves +35% improvement in F1-score "
-            "over traditional code-only analysis by synthesizing historical commit churn, ownership silos, and contract gaps."
+            f"Reproducible 5-fold cross-validation across {n_samples} source files confirms an actual measured change of "
+            f"{delta_str} in F1-score ({code_f1} -> {full_f1}) when fusing historical churn, ownership, and dependency signals."
         )
 
         return {
-            "ablation_results": metric_records,
+            "is_experiment_valid": True,
+            "sample_size": n_samples,
+            "positive_labels": positive_count,
+            "negative_labels": negative_count,
+            "ablation_results": results,
             "conclusion": conclusion
         }

@@ -165,14 +165,11 @@ export const App: React.FC = () => {
     setDrawerState({ isOpen: true, title, category, evidence });
   };
 
-  // Check initial repos on mount
+  // Rule: Do not load default repository details initially; user must provide URL first
   useEffect(() => {
-    api.listRepositories().then(repos => {
-      if (repos.length > 0) {
-        loadRepoData(repos[0].id);
-      }
-    }).catch(() => {});
-  }, [loadRepoData]);
+    // Intentionally blank initial state until user provides a repository URL
+  }, []);
+
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', minHeight: '100vh', backgroundColor: 'var(--bg-main)' }}>

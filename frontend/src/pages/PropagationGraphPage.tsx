@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { Network, ArrowRight, ShieldAlert, Eye, Search } from 'lucide-react';
-import { PropagationGraphResponse, GraphNode } from '../types';
+import { Network, ArrowRight, ShieldAlert, Eye } from 'lucide-react';
+import { PropagationGraphResponse } from '../types';
 
 interface PropagationGraphPageProps {
   graphData: PropagationGraphResponse | null;
@@ -22,6 +22,8 @@ export const PropagationGraphPage: React.FC<PropagationGraphPageProps> = ({
   }
 
   const activeNode = graphData.nodes.find(n => n.id === selectedNodeId) || graphData.nodes[0];
+  const blastSummary = graphData.blast_radius_summary.find(b => b.target_file === activeNode?.path) || graphData.blast_radius_summary[0];
+
   const directDependents = graphData.edges
     .filter(e => e.target === activeNode?.id)
     .map(e => ({ source: e.source, type: e.relationship_type, evidence: e.evidence }));
@@ -41,30 +43,13 @@ export const PropagationGraphPage: React.FC<PropagationGraphPageProps> = ({
           Risk Propagation Graph &amp; Potential Blast Radius
         </h1>
         <p style={{ fontSize: '14px', color: 'var(--text-secondary)', marginTop: '4px' }}>
-          Constructs dependency and historical co-change graphs to model how changes or defects potentially propagate across modules.
+          Separates intrinsic component complexity from downstream propagation impact across source code dependencies and co-changes.
         </p>
       </div>
 
-      {/* Graph Overview Summary Header */}
-      <div className="card" style={{ display: 'flex', gap: '24px', flexWrap: 'wrap' }}>
-        <div>
-          <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>GRAPH NODES (COMPONENTS)</span>
-          <div style={{ fontSize: '24px', fontWeight: 700, color: '#f8fafc' }}>
-            {graphData.nodes.length}
-          </div>
-        </div>
-        <div>
-          <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>COUPLING EDGES</span>
-          <div style={{ fontSize: '24px', fontWeight: 700, color: '#f8fafc' }}>
-            {graphData.edges.length}
-          </div>
-        </div>
-        <div>
-          <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>HIGH-RISK HUBS</span>
-          <div style={{ fontSize: '24px', fontWeight: 700, color: 'var(--risk-high)' }}>
-            {graphData.nodes.filter(n => n.risk_score >= 50).length}
-          </div>
-        </div>
+      {/* Distinction Banner (P0.5) */}
+      <div className="card" style={{ background: '#0d131f', fontSize: '13px', color: 'var(--text-secondary)', borderLeft: '4px solid var(--accent-sky)' }}>
+        <strong style={{ color: '#f8fafc' }}>Propagation Principle:</strong> A component may carry high intrinsic complexity, but if it has zero downstream dependents, its potential propagation impact is strictly <strong>0 (ISOLATED)</strong>.
       </div>
 
       {/* Main Interactive Inspection Grid */}
@@ -72,7 +57,7 @@ export const PropagationGraphPage: React.FC<PropagationGraphPageProps> = ({
         {/* Node Selector Panel */}
         <div className="card">
           <h3 style={{ fontSize: '15px', fontWeight: 600, color: '#f8fafc', marginBottom: '12px' }}>
-            Select Component to Inspect Blast Radius
+            Select Source Component ({graphData.nodes.length} nodes)
           </h3>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '420px', overflowY: 'auto' }}>
             {graphData.nodes.map(node => (
@@ -95,15 +80,20 @@ export const PropagationGraphPage: React.FC<PropagationGraphPageProps> = ({
                   <div style={{ fontSize: '13px', fontWeight: 600, color: '#f8fafc' }}>{node.name}</div>
                   <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>{node.path}</div>
                 </div>
-                <span className={`risk-badge ${node.risk_level}`}>
-                  {node.risk_score}
-                </span>
+                <div style={{ textAlign: 'right' }}>
+                  <span className={`risk-badge ${node.risk_level}`}>
+                    {node.risk_score}
+                  </span>
+                  <div style={{ fontSize: '10px', color: 'var(--text-muted)', marginTop: '2px' }}>
+                    {node.direct_dependents_count} dependents
+                  </div>
+                </div>
               </div>
             ))}
           </div>
         </div>
 
-        {/* Selected Node Potential Blast Radius Panel */}
+        {/* Selected Component Inspection & Blast Radius */}
         {activeNode && (
           <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '10px' }}>
@@ -115,15 +105,22 @@ export const PropagationGraphPage: React.FC<PropagationGraphPageProps> = ({
                   {activeNode.path}
                 </h3>
               </div>
-              <span className={`risk-badge ${activeNode.risk_level}`}>
-                {activeNode.risk_level} RISK ({activeNode.risk_score}/100)
-              </span>
+              <div style={{ display: 'flex', gap: '8px' }}>
+                <span className={`risk-badge ${activeNode.risk_level}`} title="Intrinsic Local Risk">
+                  Intrinsic: {activeNode.risk_score}/100
+                </span>
+                {blastSummary && (
+                  <span className="risk-badge" style={{ background: 'rgba(2, 132, 199, 0.2)', color: 'var(--accent-sky)', border: '1px solid rgba(2, 132, 199, 0.4)' }}>
+                    Blast: {blastSummary.propagation_impact_score}/100 ({blastSummary.scope_estimate})
+                  </span>
+                )}
+              </div>
             </div>
 
-            {/* Inbound & Outbound Couplings */}
+            {/* Inbound Dependents (Blast Radius) */}
             <div>
               <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '8px' }}>
-                Potentially Affected Direct Dependents ({directDependents.length})
+                Direct Dependents in Propagation Path ({directDependents.length})
               </div>
               {directDependents.length > 0 ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
@@ -137,16 +134,16 @@ export const PropagationGraphPage: React.FC<PropagationGraphPageProps> = ({
                   ))}
                 </div>
               ) : (
-                <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                  No inbound dependents detected. Potential blast radius is strictly isolated.
+                <div style={{ fontSize: '12px', color: 'var(--text-muted)', padding: '10px', background: '#0d131f', borderRadius: '4px' }}>
+                  No inbound dependents detected. Downstream blast radius is strictly <strong>0 (ISOLATED)</strong>.
                 </div>
               )}
             </div>
 
-            {/* Direct Dependencies */}
+            {/* Direct Outbound Dependencies */}
             <div>
               <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '8px' }}>
-                Direct Component Dependencies ({directDependencies.length})
+                Dependencies Consumed ({directDependencies.length})
               </div>
               {directDependencies.length > 0 ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
@@ -172,7 +169,7 @@ export const PropagationGraphPage: React.FC<PropagationGraphPageProps> = ({
                 onClick={() => onViewEvidence(
                   `Graph Coupling: ${activeNode.path}`,
                   'AST & Co-Change Coupling Evidence',
-                  { node: activeNode, directDependents, directDependencies }
+                  { node: activeNode, blastSummary, directDependents, directDependencies }
                 )}
                 className="btn btn-secondary"
               >

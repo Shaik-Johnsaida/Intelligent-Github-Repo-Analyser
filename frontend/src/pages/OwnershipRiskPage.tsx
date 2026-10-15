@@ -1,5 +1,5 @@
 import React from 'react';
-import { Users, AlertTriangle, ShieldCheck, PieChart, Info } from 'lucide-react';
+import { Users, Info, ShieldAlert, PieChart } from 'lucide-react';
 import { OwnershipResponse } from '../types';
 
 interface OwnershipRiskPageProps {
@@ -27,39 +27,57 @@ export const OwnershipRiskPage: React.FC<OwnershipRiskPageProps> = ({
           Feature 4: Socio-Technical Repository Dynamics
         </div>
         <h1 style={{ fontSize: '24px', fontWeight: 700, color: '#f8fafc', marginTop: '2px' }}>
-          Developer Knowledge Concentration / Ownership Risk
+          Developer Knowledge Concentration &amp; Socio-Technical Risk
         </h1>
         <p style={{ fontSize: '14px', color: 'var(--text-secondary)', marginTop: '4px' }}>
-          Evaluates knowledge distribution across critical modules by combining developer modification shares, module criticality, and change frequency.
+          Evaluates knowledge distribution across critical source modules by distinguishing between mathematical concentration (HHI) and operational socio-technical risk.
         </p>
       </div>
 
-      {/* Concentration Score Header */}
-      <div className="card" style={{
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        flexWrap: 'wrap',
-        gap: '16px',
-        borderLeft: '4px solid var(--accent-sky)'
-      }}>
-        <div>
+      {/* Dual Metrics Header Card (P0.3 Reconciled Formulas) */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '16px' }}>
+        <div className="card" style={{ borderLeft: '4px solid var(--accent-sky)' }}>
           <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-secondary)' }}>
-            OVERALL KNOWLEDGE CONCENTRATION INDEX
+            OWNERSHIP CONCENTRATION (HHI)
           </span>
           <div style={{ display: 'flex', alignItems: 'baseline', gap: '10px', marginTop: '4px' }}>
-            <span style={{ fontSize: '32px', fontWeight: 700, color: '#f8fafc' }}>
-              {ownershipData.overall_concentration_score}<span style={{ fontSize: '18px', color: 'var(--text-muted)' }}>/100</span>
+            <span style={{ fontSize: '30px', fontWeight: 700, color: '#f8fafc' }}>
+              {ownershipData.overall_concentration_score}<span style={{ fontSize: '16px', color: 'var(--text-muted)' }}>/100</span>
             </span>
             <span className={`risk-badge ${ownershipData.concentration_level}`}>
-              {ownershipData.concentration_level} CONCENTRATION RISK
+              {ownershipData.concentration_level}
             </span>
           </div>
           <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '6px' }}>
-            Evaluates repository knowledge redundancy and single-author bottlenecks (not developer performance).
+            Measures contributor distribution: &sum; (share<sub>i</sub>)&sup2; across source components.
+          </div>
+        </div>
+
+        <div className="card" style={{ borderLeft: '4px solid var(--risk-high)' }}>
+          <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-secondary)' }}>
+            SOCIO-TECHNICAL RISK SCORE
+          </span>
+          <div style={{ display: 'flex', alignItems: 'baseline', gap: '10px', marginTop: '4px' }}>
+            <span style={{ fontSize: '30px', fontWeight: 700, color: '#f8fafc' }}>
+              {ownershipData.socio_technical_risk_score ?? ownershipData.overall_concentration_score}<span style={{ fontSize: '16px', color: 'var(--text-muted)' }}>/100</span>
+            </span>
+            <span className={`risk-badge ${ownershipData.socio_technical_level ?? ownershipData.concentration_level}`}>
+              {ownershipData.socio_technical_level ?? ownershipData.concentration_level}
+            </span>
+          </div>
+          <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '6px' }}>
+            Weights concentration by module criticality and single-author bottleneck vulnerability.
           </div>
         </div>
       </div>
+
+      {/* Methodological Formula Explanation */}
+      {ownershipData.formula_explanation && (
+        <div className="card" style={{ background: '#0d131f', fontSize: '13px', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+          <strong style={{ color: 'var(--accent-sky)', marginRight: '6px' }}>Methodological Distinction:</strong>
+          {ownershipData.formula_explanation}
+        </div>
+      )}
 
       {/* Module Ownership Analysis Table */}
       <div className="card">
@@ -70,7 +88,7 @@ export const OwnershipRiskPage: React.FC<OwnershipRiskPageProps> = ({
           <table>
             <thead>
               <tr>
-                <th>Module / Subsystem</th>
+                <th>Source Subsystem</th>
                 <th>Criticality</th>
                 <th>Top Contributor</th>
                 <th>Share</th>
@@ -114,37 +132,6 @@ export const OwnershipRiskPage: React.FC<OwnershipRiskPageProps> = ({
                       View Evidence
                     </button>
                   </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {/* Contributor Distribution Summary */}
-      <div className="card">
-        <h3 style={{ fontSize: '15px', fontWeight: 600, color: '#f8fafc', marginBottom: '14px' }}>
-          Contributor Activity Distribution ({ownershipData.contributors_summary.length} contributors)
-        </h3>
-        <div className="table-responsive">
-          <table>
-            <thead>
-              <tr>
-                <th>Contributor</th>
-                <th>Commits</th>
-                <th>Commit Ratio</th>
-                <th>Lines Added</th>
-                <th>Lines Deleted</th>
-              </tr>
-            </thead>
-            <tbody>
-              {ownershipData.contributors_summary.map((c, idx) => (
-                <tr key={idx}>
-                  <td style={{ fontWeight: 600 }}>{c.name}</td>
-                  <td>{c.commit_count}</td>
-                  <td>{c.commit_percentage}%</td>
-                  <td style={{ color: 'var(--risk-low)' }}>+{c.lines_added}</td>
-                  <td style={{ color: 'var(--risk-high)' }}>-{c.lines_deleted}</td>
                 </tr>
               ))}
             </tbody>

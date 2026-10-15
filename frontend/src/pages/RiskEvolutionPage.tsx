@@ -1,5 +1,5 @@
 import React from 'react';
-import { TrendingUp, GitCommit, AlertCircle, ArrowUpRight, ArrowDownRight, Minus } from 'lucide-react';
+import { TrendingUp, ArrowUpRight, ArrowDownRight, Minus, AlertCircle } from 'lucide-react';
 import { RiskTimelineResponse } from '../types';
 
 interface RiskEvolutionPageProps {
@@ -30,7 +30,7 @@ export const RiskEvolutionPage: React.FC<RiskEvolutionPageProps> = ({
           Risk Evolution Timeline &amp; Root-Cause Analysis
         </h1>
         <p style={{ fontSize: '14px', color: 'var(--text-secondary)', marginTop: '4px' }}>
-          Tracks repository risk progression across git commit milestones and identifies evidence-backed root-cause events correlated with risk shifts.
+          Tracks repository risk progression across unique calendar windows (YYYY-MM) and correlates shifts with non-causal evidence.
         </p>
       </div>
 
@@ -38,33 +38,36 @@ export const RiskEvolutionPage: React.FC<RiskEvolutionPageProps> = ({
       <div className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px' }}>
         <div>
           <span style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600 }}>
-            HISTORICAL TRAJECTORY
+            MATHEMATICALLY DERIVED TRAJECTORY
           </span>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '4px' }}>
             <span style={{ fontSize: '20px', fontWeight: 700, color: '#f8fafc' }}>
               {timelineData.overall_trend} TRAJECTORY
             </span>
           </div>
+          <div style={{ fontSize: '13px', color: 'var(--text-secondary)', marginTop: '4px' }}>
+            {timelineData.trajectory_summary}
+          </div>
         </div>
-        <div style={{ fontSize: '13px', color: 'var(--text-secondary)' }}>
-          {timelineData.significant_shifts.length} significant risk shifts analyzed
+        <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+          {timelineData.significant_shifts.length} significant risk shifts recorded
         </div>
       </div>
 
       {/* Visual Timeline Milestones */}
       <div className="card">
         <h3 style={{ fontSize: '15px', fontWeight: 600, color: '#f8fafc', marginBottom: '16px' }}>
-          Chronological Risk Milestones
+          Chronological Calendar Windows (Deduplicated)
         </h3>
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', position: 'relative' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
           {timelineData.timeline.map((point, idx) => {
             const isIncrease = point.risk_delta > 0;
             const isDecrease = point.risk_delta < 0;
 
             return (
               <div
-                key={idx}
+                key={point.period}
                 style={{
                   display: 'flex',
                   alignItems: 'flex-start',
@@ -76,11 +79,11 @@ export const RiskEvolutionPage: React.FC<RiskEvolutionPageProps> = ({
                 }}
               >
                 {/* Score Pill / Box */}
-                <div style={{ minWidth: '80px', textAlign: 'center' }}>
+                <div style={{ minWidth: '85px', textAlign: 'center' }}>
                   <div style={{ fontSize: '18px', fontWeight: 700, color: '#f8fafc' }}>
                     {point.risk_score}
                   </div>
-                  <div style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 600 }}>
+                  <div style={{ fontSize: '12px', color: 'var(--accent-sky)', fontWeight: 600 }}>
                     {point.period}
                   </div>
                   {idx > 0 && (
@@ -108,7 +111,7 @@ export const RiskEvolutionPage: React.FC<RiskEvolutionPageProps> = ({
                       </code>
                     )}
                     <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                      {new Date(point.recorded_at).toLocaleDateString()}
+                      Window ended {new Date(point.recorded_at).toLocaleDateString()}
                     </span>
                   </div>
 
@@ -135,8 +138,8 @@ export const RiskEvolutionPage: React.FC<RiskEvolutionPageProps> = ({
                 {point.root_cause_analysis && point.root_cause_analysis.length > 0 && (
                   <button
                     onClick={() => onViewEvidence(
-                      `Root Causes: Milestone ${point.period} (${point.commit_hash || 'Interval'})`,
-                      'Correlated Historical Events',
+                      `Correlated Events: Milestone ${point.period}`,
+                      'Window Commits & Churn Data',
                       point.root_cause_analysis
                     )}
                     className="btn btn-secondary"

@@ -9,7 +9,8 @@ import {
   ArrowRight,
   Loader2,
   AlertTriangle,
-  FileCheck
+  FileCheck,
+  GitBranch
 } from 'lucide-react';
 import { RepositoryDetail } from '../types';
 
@@ -125,6 +126,37 @@ export const Overview: React.FC<OverviewProps> = ({
               transition: 'width 0.3s ease'
             }} />
           </div>
+        </div>
+      )}
+
+      {/* Initial Empty State before User Provides URL */}
+      {!repo && (
+        <div className="card" style={{
+          textAlign: 'center',
+          padding: '48px 24px',
+          backgroundColor: '#0d131f',
+          border: '1px dashed var(--border-color)',
+          borderRadius: '8px',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          gap: '12px'
+        }}>
+          <div style={{
+            background: 'rgba(2, 132, 199, 0.1)',
+            border: '1px solid rgba(2, 132, 199, 0.3)',
+            borderRadius: '6px',
+            padding: '12px',
+            color: 'var(--accent-sky)'
+          }}>
+            <GitBranch size={28} />
+          </div>
+          <h2 style={{ fontSize: '18px', fontWeight: 600, color: '#f8fafc' }}>
+            Awaiting Repository Specification
+          </h2>
+          <p style={{ fontSize: '14px', color: 'var(--text-secondary)', maxWidth: '520px', lineHeight: 1.5 }}>
+            Please enter a GitHub repository URL (e.g. <code>https://github.com/pallets/flask</code>) or a local repository path in the field above to start the analysis. Details and the 7 core intelligence metrics will display once analyzed.
+          </p>
         </div>
       )}
 

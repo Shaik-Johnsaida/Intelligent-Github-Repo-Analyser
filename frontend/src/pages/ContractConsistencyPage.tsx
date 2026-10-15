@@ -1,5 +1,5 @@
 import React from 'react';
-import { FileCheck, AlertCircle, FileX2, CheckCircle2 } from 'lucide-react';
+import { FileCheck, AlertCircle, CheckCircle2, ShieldCheck, AlertTriangle } from 'lucide-react';
 import { ContractConsistencyResponse } from '../types';
 
 interface ContractConsistencyPageProps {
@@ -19,6 +19,8 @@ export const ContractConsistencyPage: React.FC<ContractConsistencyPageProps> = (
     );
   }
 
+  const cov = contractData.coverage;
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
       {/* Title */}
@@ -27,28 +29,51 @@ export const ContractConsistencyPage: React.FC<ContractConsistencyPageProps> = (
           Feature 7: Cross-Artifact Verification
         </div>
         <h1 style={{ fontSize: '24px', fontWeight: 700, color: '#f8fafc', marginTop: '2px' }}>
-          Repository Contract Consistency Engine
+          Repository Contract Consistency Engine &amp; Audit Coverage
         </h1>
         <p style={{ fontSize: '14px', color: 'var(--text-secondary)', marginTop: '4px' }}>
-          Validates consistency across source code implementations, README documentation, OpenAPI definitions, configuration manifests, and CI/CD pipelines.
+          Validates synchronization across source code, README documentation, OpenAPI definitions, configuration manifests, and CI/CD pipelines.
         </p>
       </div>
 
-      {/* Stats Header */}
-      <div className="card" style={{ display: 'flex', gap: '24px', flexWrap: 'wrap' }}>
-        <div>
-          <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>TOTAL INCONSISTENCIES</span>
-          <div style={{ fontSize: '24px', fontWeight: 700, color: '#f8fafc' }}>
-            {contractData.total_findings}
+      {/* Contract Audit Coverage Banner (P1.7 Fix) */}
+      {cov && (
+        <div className="card" style={{ borderLeft: '4px solid var(--accent-sky)', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+            <div>
+              <div style={{ fontSize: '11px', textTransform: 'uppercase', color: 'var(--accent-sky)', fontWeight: 600 }}>
+                CONTRACT AUDIT COVERAGE
+              </div>
+              <div style={{ fontSize: '18px', fontWeight: 700, color: '#f8fafc' }}>
+                {cov.assessment} COVERAGE ({cov.contracts_checked} Contracts Verified Across {cov.artifacts_examined_count} Artifacts)
+              </div>
+            </div>
+            <div style={{ display: 'flex', gap: '8px' }}>
+              <span className="risk-badge LOW">Passed: {cov.checks_passed}</span>
+              <span className={`risk-badge ${cov.checks_failed > 0 ? 'HIGH' : 'LOW'}`}>Failed: {cov.checks_failed}</span>
+            </div>
           </div>
-        </div>
-        <div>
-          <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>HIGH SEVERITY MISMATCHES</span>
-          <div style={{ fontSize: '24px', fontWeight: 700, color: contractData.high_severity_count > 0 ? 'var(--risk-critical)' : 'var(--risk-low)' }}>
-            {contractData.high_severity_count}
+
+          {/* Examined Artifacts List */}
+          <div>
+            <span style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600 }}>Artifacts Examined:</span>
+            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '4px' }}>
+              {cov.artifacts_examined.map((art, idx) => (
+                <code key={idx} style={{ fontSize: '11px', padding: '2px 6px', background: '#0d131f', borderRadius: '4px', border: '1px solid var(--border-color)' }}>
+                  {art}
+                </code>
+              ))}
+            </div>
           </div>
+
+          {/* Skipped Checks */}
+          {cov.skipped_checks && cov.skipped_checks.length > 0 && (
+            <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+              <strong>Skipped Checks:</strong> {cov.skipped_checks.join(' ')}
+            </div>
+          )}
         </div>
-      </div>
+      )}
 
       {/* Findings List */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
@@ -73,7 +98,7 @@ export const ContractConsistencyPage: React.FC<ContractConsistencyPageProps> = (
                 </h3>
               </div>
               <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Contradiction between:</span>
+                <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Contradiction:</span>
                 <code style={{ fontSize: '12px', padding: '2px 6px', background: '#0d131f', borderRadius: '4px', border: '1px solid var(--border-color)' }}>
                   {f.artifact_a}
                 </code>
@@ -84,7 +109,6 @@ export const ContractConsistencyPage: React.FC<ContractConsistencyPageProps> = (
               </div>
             </div>
 
-            {/* Conflict Statement */}
             <div style={{
               padding: '12px 14px',
               backgroundColor: '#0d131f',
@@ -97,7 +121,6 @@ export const ContractConsistencyPage: React.FC<ContractConsistencyPageProps> = (
               {f.conflict}
             </div>
 
-            {/* Footer */}
             <div style={{ display: 'flex', justifyContent: 'flex-end', paddingTop: '6px' }}>
               <button
                 onClick={() => onViewEvidence(
@@ -118,10 +141,10 @@ export const ContractConsistencyPage: React.FC<ContractConsistencyPageProps> = (
           <div className="card" style={{ textAlign: 'center', padding: '36px', color: 'var(--text-secondary)' }}>
             <CheckCircle2 size={32} color="var(--risk-low)" style={{ margin: '0 auto 12px' }} />
             <div style={{ fontSize: '16px', fontWeight: 600, color: '#f8fafc' }}>
-              No Contract Inconsistencies Detected
+              Zero Contract Inconsistencies Detected
             </div>
             <div style={{ fontSize: '13px', color: 'var(--text-muted)', marginTop: '4px' }}>
-              Verified synchronization between source routes, README declarations, OpenAPI definitions, and CI/CD scripts.
+              Verified synchronization across all {cov?.artifacts_examined_count ?? 0} audited artifacts ({cov?.checks_passed ?? 0} contracts verified).
             </div>
           </div>
         )}

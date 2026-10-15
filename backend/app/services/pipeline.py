@@ -113,12 +113,17 @@ class AnalysisPipeline:
                 files_list, ast_data, git_data.get("file_churn", {}), test_data, ownership_data, graph_data
             )
 
+            # 9.5 Run reproducible ablation experiment (P1.6)
+            ablation_data = AblationStudyEngine.run_ablation(
+                files_list, ast_data, git_data.get("file_churn", {}), ownership_data, dep_data, test_data
+            )
+
             # 10. Persistence
             update_progress("Persisting repository intelligence records", 98.0)
             cls._persist_results(
                 db, repo, lang_data, git_data, dep_data, test_data,
                 ownership_data, graph_data, contract_data, fingerprint,
-                timeline_data, fix_priorities, ast_data
+                timeline_data, fix_priorities, ast_data, ablation_data
             )
 
             repo.status = "completed"
@@ -135,11 +140,13 @@ class AnalysisPipeline:
             db.commit()
 
     @classmethod
-    def _persist_results(cls, db, repo, lang_data, git_data, dep_data, test_data, ownership_data, graph_data, contract_data, fingerprint, timeline_data, fix_priorities, ast_data):
+    def _persist_results(cls, db, repo, lang_data, git_data, dep_data, test_data, ownership_data, graph_data, contract_data, fingerprint, timeline_data, fix_priorities, ast_data, ablation_data):
         # Stats summary
         repo.stats = {
             "total_files": lang_data.get("total_files", 0),
+            "source_files_count": lang_data.get("source_files_count", 0),
             "total_loc": lang_data.get("total_loc", 0),
+            "source_loc": lang_data.get("source_loc", 0),
             "primary_language": lang_data.get("primary_language", "Unknown"),
             "language_percentages": lang_data.get("language_percentages", {}),
             "total_commits": git_data.get("total_commits", 0),
@@ -147,7 +154,10 @@ class AnalysisPipeline:
             "has_tests": test_data.get("has_tests", False),
             "test_protection_ratio": test_data.get("protection_ratio", 0.0),
             "total_contributors": len(ownership_data.get("contributors_summary", [])),
-            "contract_findings_count": contract_data.get("total_findings", 0)
+            "contract_findings_count": contract_data.get("total_findings", 0),
+            "contract_coverage": contract_data.get("coverage", {}),
+            "ablation": ablation_data,
+            "ownership": ownership_data
         }
 
         # Clear previous findings if re-analyzing

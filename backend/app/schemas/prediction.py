@@ -21,7 +21,7 @@ class GraphNode(BaseModel):
     id: str
     name: str
     path: str
-    type: str # file, module
+    type: str # source_module
     risk_score: float
     risk_level: str
     complexity: float
@@ -32,9 +32,19 @@ class GraphNode(BaseModel):
 class GraphEdge(BaseModel):
     source: str
     target: str
-    relationship_type: str # AST_IMPORT, CO_CHANGE, CONTRACT_REFERENCE
+    relationship_type: str # AST_IMPORT, CO_CHANGE
     weight: float
     evidence: str
+
+class BlastRadiusItem(BaseModel):
+    target_file: str
+    intrinsic_risk_score: float
+    propagation_impact_score: float
+    scope_estimate: str
+    direct_affected: list[str]
+    potentially_affected: list[str]
+    high_risk_dependents: list[str]
+    explanation: str
 
 class PropagationGraphResponse(BaseModel):
     repository_id: int
@@ -47,6 +57,10 @@ class FixPriorityItem(BaseModel):
     target_path: str
     priority: str # CRITICAL, HIGH, MEDIUM, LOW
     risk_score: float
+    risk_reduction_potential: Optional[float] = None
+    remediation_effort: Optional[str] = "MEDIUM"
+    ranking_rationale: Optional[str] = None
+    confidence: Optional[str] = "HIGH"
     evidence: dict[str, Any]
     contributing_signals: dict[str, Any]
     affected_components: list[str]
@@ -61,6 +75,7 @@ class ModuleOwnership(BaseModel):
     criticality: str # CRITICAL, HIGH, MEDIUM, LOW
     top_contributor: str
     top_contributor_share: float
+    module_hhi: Optional[float] = None
     knowledge_concentration_risk: str # CRITICAL, HIGH, MEDIUM, LOW
     contributors: dict[str, float]
     evidence: list[str]
@@ -68,6 +83,9 @@ class ModuleOwnership(BaseModel):
 class OwnershipResponse(BaseModel):
     repository_id: int
     overall_concentration_score: float
+    socio_technical_risk_score: Optional[float] = None
     concentration_level: str
+    socio_technical_level: Optional[str] = None
+    formula_explanation: Optional[str] = None
     modules: list[ModuleOwnership]
     contributors_summary: list[dict[str, Any]]

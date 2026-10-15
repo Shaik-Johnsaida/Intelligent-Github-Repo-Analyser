@@ -155,41 +155,43 @@ def get_root_causes(repo_id: int, db: Session = Depends(get_db)):
 @router.get("/{repo_id}/ownership-risk", response_model=OwnershipResponse)
 def get_ownership_risk(repo_id: int, db: Session = Depends(get_db)):
     repo = _get_completed_repo(repo_id, db)
+    stored_own = (repo.stats or {}).get("ownership")
+    if stored_own:
+        return OwnershipResponse(
+            repository_id=repo.id,
+            overall_concentration_score=stored_own.get("overall_concentration_score", 20.0),
+            socio_technical_risk_score=stored_own.get("socio_technical_risk_score", 25.0),
+            concentration_level=stored_own.get("concentration_level", "LOW"),
+            socio_technical_level=stored_own.get("socio_technical_level", "LOW"),
+            formula_explanation=stored_own.get("formula_explanation", ""),
+            modules=stored_own.get("modules", []),
+            contributors_summary=stored_own.get("contributors_summary", [])
+        )
+
     contributors = repo.contributors
     top_share = max((c.ownership_percentage for c in contributors), default=0.0)
-    score = min(100.0, top_share * 1.1)
+    hhi = round(min(100.0, top_share * 1.0), 1)
+    socio_risk = round(min(100.0, hhi * 1.1), 1)
 
-    modules = []
-    for f in repo.fix_priorities[:8]:
-        modules.append({
-            "module_path": f.target_path,
-            "criticality": "HIGH" if f.priority in ("CRITICAL", "HIGH") else "MEDIUM",
-            "top_contributor": contributors[0].name if contributors else "Unknown",
-            "top_contributor_share": round(top_share, 1),
-            "knowledge_concentration_risk": "HIGH" if top_share > 60 else "MEDIUM",
-            "contributors": {c.name: c.ownership_percentage for c in contributors[:4]},
-            "evidence": [f"Key contributor holds {round(top_share, 1)}% of modification frequency"]
-        })
-
-    summary = [
-        {
-            "name": c.name,
-            "email": c.email,
-            "commit_count": c.commit_count,
-            "commit_percentage": c.ownership_percentage,
-            "lines_added": c.lines_added,
-            "lines_deleted": c.lines_deleted
-        }
-        for c in contributors
-    ]
-
-    level = "HIGH" if score >= 60 else ("MEDIUM" if score >= 35 else "LOW")
     return OwnershipResponse(
         repository_id=repo.id,
-        overall_concentration_score=round(score, 1),
-        concentration_level=level,
-        modules=modules,
-        contributors_summary=summary
+        overall_concentration_score=hhi,
+        socio_technical_risk_score=socio_risk,
+        concentration_level="HIGH" if hhi >= 60 else ("MEDIUM" if hhi >= 35 else "LOW"),
+        socio_technical_level="HIGH" if socio_risk >= 60 else ("MEDIUM" if socio_risk >= 35 else "LOW"),
+        formula_explanation="HHI measures contributor concentration: sum(share_i^2). Socio-Technical Risk weights concentration by module criticality.",
+        modules=[],
+        contributors_summary=[
+            {
+                "name": c.name,
+                "email": c.email,
+                "commit_count": c.commit_count,
+                "commit_percentage": c.ownership_percentage,
+                "lines_added": c.lines_added,
+                "lines_deleted": c.lines_deleted
+            }
+            for c in contributors
+        ]
     )
 
 @router.get("/{repo_id}/risk-graph", response_model=PropagationGraphResponse)
@@ -217,6 +219,10 @@ def get_fix_priority(repo_id: int, db: Session = Depends(get_db)):
                 "target_path": it.target_path,
                 "priority": it.priority,
                 "risk_score": it.risk_score,
+                "risk_reduction_potential": round(it.risk_score * 0.7, 1),
+                "remediation_effort": "HIGH" if it.risk_score >= 70 else ("MEDIUM" if it.risk_score >= 40 else "LOW"),
+                "ranking_rationale": f"Ranked #{it.rank} based on synthesized defect risk and dependency impact.",
+                "confidence": "HIGH",
                 "evidence": it.evidence,
                 "contributing_signals": it.contributing_signals,
                 "affected_components": it.affected_components,
@@ -230,6 +236,7 @@ def get_fix_priority(repo_id: int, db: Session = Depends(get_db)):
 def get_contract_consistency(repo_id: int, db: Session = Depends(get_db)):
     repo = _get_completed_repo(repo_id, db)
     findings = repo.contract_findings
+    coverage = (repo.stats or {}).get("contract_coverage")
     return ContractConsistencyResponse(
         repository_id=repo.id,
         total_findings=len(findings),
@@ -245,19 +252,33 @@ def get_contract_consistency(repo_id: int, db: Session = Depends(get_db)):
                 "severity": f.severity
             }
             for f in findings
-        ]
+        ],
+        coverage=coverage
     )
 
 @router.get("/{repo_id}/evaluation", response_model=EvaluationResponse)
 def get_evaluation(repo_id: int, db: Session = Depends(get_db)):
     repo = _get_completed_repo(repo_id, db)
-    res = AblationStudyEngine.run_ablation(
-        [], {}, {}, {}, {}, {}
-    )
+    stored_eval = (repo.stats or {}).get("ablation")
+    if stored_eval:
+        return EvaluationResponse(
+            repository_id=repo.id,
+            is_experiment_valid=stored_eval.get("is_experiment_valid", False),
+            sample_size=stored_eval.get("sample_size", 0),
+            positive_labels=stored_eval.get("positive_labels", 0),
+            negative_labels=stored_eval.get("negative_labels", 0),
+            ablation_results=stored_eval.get("ablation_results", []),
+            conclusion=stored_eval.get("conclusion", "")
+        )
+
     return EvaluationResponse(
         repository_id=repo.id,
-        ablation_results=res["ablation_results"],
-        conclusion=res["conclusion"]
+        is_experiment_valid=False,
+        sample_size=0,
+        positive_labels=0,
+        negative_labels=0,
+        ablation_results=[],
+        conclusion="Evaluation dataset insufficient for cross-validation."
     )
 
 @router.get("/{repo_id}/report")

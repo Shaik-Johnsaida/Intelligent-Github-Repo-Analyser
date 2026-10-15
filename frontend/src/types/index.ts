@@ -12,7 +12,9 @@ export interface RepositorySummary {
   analyzed_at?: string;
   stats?: {
     total_files: number;
+    source_files_count?: number;
     total_loc: number;
+    source_loc?: number;
     primary_language: string;
     language_percentages: Record<string, number>;
     total_commits: number;
@@ -21,6 +23,7 @@ export interface RepositorySummary {
     test_protection_ratio: number;
     total_contributors: number;
     contract_findings_count: number;
+    contract_coverage?: ContractCoverage;
   };
 }
 
@@ -49,6 +52,7 @@ export interface RiskFingerprint {
   overall_level: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
   confidence: 'HIGH' | 'MEDIUM' | 'LOW' | 'INSUFFICIENT_EVIDENCE';
   dimensions: Record<string, RiskDimension>;
+  weights?: Record<string, number>;
   summary: string;
   created_at: string;
 }
@@ -61,17 +65,7 @@ export interface ChangeImpactPrediction {
   predicted_affected_files: string[];
   predicted_affected_modules: string[];
   estimated_change_scope: 'ISOLATED' | 'LOCAL' | 'MODERATE' | 'EXTENSIVE';
-  historical_evidence: {
-    total_commits?: number;
-    commits_modifying_file?: number;
-    lines_added?: number;
-    lines_deleted?: number;
-    historical_defect_fixes?: number;
-    defect_fixes?: number;
-    co_change_partners?: number;
-    structural_dependents?: number;
-    note?: string;
-  };
+  historical_evidence: Record<string, any>;
   contributing_factors: string[];
   explanation: string;
 }
@@ -97,6 +91,7 @@ export interface RiskTimelineResponse {
   repository_id: number;
   timeline: RiskTimelinePoint[];
   overall_trend: 'INCREASING' | 'DECREASING' | 'STABLE' | 'VOLATILE';
+  trajectory_summary?: string;
   significant_shifts: any[];
 }
 
@@ -105,6 +100,7 @@ export interface ModuleOwnership {
   criticality: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
   top_contributor: string;
   top_contributor_share: number;
+  module_hhi?: number;
   knowledge_concentration_risk: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
   contributors: Record<string, number>;
   evidence: string[];
@@ -113,7 +109,11 @@ export interface ModuleOwnership {
 export interface OwnershipResponse {
   repository_id: number;
   overall_concentration_score: number;
+  socio_technical_risk_score?: number;
   concentration_level: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+  socio_technical_level?: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+  formula_explanation?: string;
+  critical_concentrated_modules?: string[];
   modules: ModuleOwnership[];
   contributors_summary: {
     name: string;
@@ -148,11 +148,13 @@ export interface GraphEdge {
 
 export interface BlastRadiusSummary {
   target_file: string;
-  risk_score: number;
+  intrinsic_risk_score: number;
+  propagation_impact_score: number;
+  scope_estimate: 'ISOLATED' | 'LOCAL' | 'MODERATE' | 'EXTENSIVE';
   direct_affected: string[];
   potentially_affected: string[];
   high_risk_dependents: string[];
-  scope_estimate: string;
+  explanation: string;
 }
 
 export interface PropagationGraphResponse {
@@ -167,6 +169,10 @@ export interface FixPriorityItem {
   target_path: string;
   priority: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
   risk_score: number;
+  risk_reduction_potential?: number;
+  remediation_effort?: 'LOW' | 'MEDIUM' | 'HIGH';
+  ranking_rationale?: string;
+  confidence?: string;
   evidence: Record<string, any>;
   contributing_signals: Record<string, number>;
   affected_components: string[];
@@ -183,11 +189,22 @@ export interface ContractFinding {
   severity: 'HIGH' | 'MEDIUM' | 'LOW';
 }
 
+export interface ContractCoverage {
+  assessment: 'COMPREHENSIVE' | 'PARTIAL' | 'LIMITED';
+  artifacts_examined: string[];
+  artifacts_examined_count: number;
+  contracts_checked: number;
+  checks_passed: number;
+  checks_failed: number;
+  skipped_checks: string[];
+}
+
 export interface ContractConsistencyResponse {
   repository_id: number;
   total_findings: number;
   high_severity_count: number;
   findings: ContractFinding[];
+  coverage?: ContractCoverage;
 }
 
 export interface AblationMetric {
@@ -202,6 +219,10 @@ export interface AblationMetric {
 
 export interface EvaluationResponse {
   repository_id: number;
+  is_experiment_valid: boolean;
+  sample_size: number;
+  positive_labels: number;
+  negative_labels: number;
   ablation_results: AblationMetric[];
   conclusion: string;
 }

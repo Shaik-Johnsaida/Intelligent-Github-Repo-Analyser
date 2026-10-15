@@ -1,15 +1,19 @@
 from pathlib import Path
+from app.static_analysis.language_detector import LanguageDetector
 
 class FixPriorityEngine:
-    """Prioritizes files and components for remediation using multi-signal evidence fusion."""
+    """
+    Evidence-based remediation prioritization engine.
+    Ranks source components using risk reduction potential, confidence, affected dependents, and remediation effort.
+    """
 
     @staticmethod
     def _priority(score: float) -> str:
-        if score >= 75:
+        if score >= 70.0:
             return "CRITICAL"
-        if score >= 50:
+        if score >= 50.0:
             return "HIGH"
-        if score >= 30:
+        if score >= 30.0:
             return "MEDIUM"
         return "LOW"
 
@@ -25,91 +29,118 @@ class FixPriorityEngine:
     ) -> list[dict]:
         items = []
 
+        # Filter: Exclusively source code files (P0.2)
+        source_files = [f for f in files_list if f.get("is_source_code", LanguageDetector.is_source_code(f["path"]))]
         unprotected_set = set(test_data.get("unprotected_sources_sample", []))
         critical_modules = set(ownership_data.get("critical_concentrated_modules", []))
 
-        # Build node dependent counts map
-        dependent_map = {n["path"]: n["direct_dependents_count"] for n in graph_data.get("nodes", [])}
+        # Build direct dependents lookup from propagation graph
+        dependent_map = {n["path"]: n.get("direct_dependents_count", 0) for n in graph_data.get("nodes", [])}
 
-        for f in files_list:
+        for f in source_files:
             path = f["path"]
-            if path.endswith((".md", ".json", ".lock", ".png", ".jpg", ".svg", ".ico", ".yml", ".yaml")):
-                continue
-
             ast_info = ast_data.get(path, {})
             churn_info = file_churn.get(path, {"commits": 0, "added": 0, "deleted": 0, "defect_fixes": 0})
 
             complexity = ast_info.get("cyclomatic_complexity", 1)
             tech_debt = ast_info.get("technical_debt_score", 0)
-            commits = churn_info["commits"]
-            defects = churn_info["defect_fixes"]
+            loc = ast_info.get("loc", f.get("loc", 0))
+            commits = churn_info.get("commits", 0)
+            defects = churn_info.get("defect_fixes", 0)
             dependents = dependent_map.get(path, 0)
             is_unprotected = path in unprotected_set
             mod_name = Path(path).parent.as_posix()
             is_concentrated = (mod_name in critical_modules) or (mod_name == "." and "root" in critical_modules)
 
-            # Signal 1: Defect Signal (0 - 25)
-            s_defect = min(25.0, defects * 12.0)
-            # Signal 2: Technical Debt & Complexity (0 - 25)
-            s_debt = min(25.0, (complexity * 1.2) + (tech_debt * 0.2))
-            # Signal 3: Change Volatility (0 - 20)
+            # Signal 1: Defect Signal (0 - 30 pts)
+            s_defect = min(30.0, defects * 10.0)
+            # Signal 2: Technical Debt & Complexity (0 - 25 pts)
+            s_debt = min(25.0, (complexity * 1.0) + (tech_debt * 0.2))
+            # Signal 3: Change Volatility (0 - 20 pts)
             s_churn = min(20.0, commits * 2.0)
-            # Signal 4: Dependency Impact & Blast Radius (0 - 15)
+            # Signal 4: Dependency Impact on downstream components (0 - 15 pts)
             s_dep = min(15.0, dependents * 3.0)
-            # Signal 5: Test & Ownership Gaps (0 - 15)
-            s_gap = (10.0 if is_unprotected else 0.0) + (5.0 if is_concentrated else 0.0)
+            # Signal 5: Test & Ownership Gaps (0 - 10 pts)
+            s_gap = (6.0 if is_unprotected else 0.0) + (4.0 if is_concentrated else 0.0)
 
             composite_score = round(min(100.0, s_defect + s_debt + s_churn + s_dep + s_gap), 1)
 
-            # Skip trivial zero-risk files if there are enough items
+            # Skip trivial zero-risk files with low complexity and zero churn
             if composite_score < 15.0 and commits == 0 and complexity <= 2:
                 continue
 
-            # Build explainable contributing signals
-            contributing = {
-                "defect_risk": round(s_defect, 1),
-                "technical_debt": round(s_debt, 1),
-                "change_frequency": round(s_churn, 1),
-                "dependency_impact": round(s_dep, 1),
-                "protection_and_ownership_gaps": round(s_gap, 1)
-            }
+            # Remediation Effort estimation
+            if loc > 400 or complexity > 25:
+                effort = "HIGH"
+            elif loc > 150 or complexity > 10:
+                effort = "MEDIUM"
+            else:
+                effort = "LOW"
 
-            # Evidence points
-            evidence = {
-                "commits_count": commits,
-                "defect_fixes_count": defects,
-                "cyclomatic_complexity": complexity,
-                "technical_debt_score": tech_debt,
-                "direct_dependents": dependents,
-                "unprotected_by_tests": is_unprotected,
-                "concentrated_module_ownership": is_concentrated
-            }
+            # Risk reduction potential: higher for high-composite, high-dependent components
+            risk_reduction = round(composite_score * (0.8 if is_unprotected else 0.6), 1)
 
-            # Recommended developer investigation
-            recs = []
+            # Explainable ranking rationale
+            reasons = []
             if defects > 0:
-                recs.append("Review historical defect patterns to identify recurring failure modes.")
+                reasons.append(f"{defects} historical defect patches")
             if complexity > 15:
-                recs.append("Investigate refactoring high-cyclomatic branching logic.")
+                reasons.append(f"high cyclomatic complexity ({complexity})")
+            if dependents > 0:
+                reasons.append(f"{dependents} downstream dependents")
             if is_unprotected:
-                recs.append("Add unit test fixtures to protect against regression risk.")
+                reasons.append("unprotected by unit tests")
             if is_concentrated:
-                recs.append("Distribute code review and knowledge sharing to eliminate single-author dependency.")
+                reasons.append("single-contributor ownership silo")
+
+            ranking_rationale = (
+                f"Ranked based on {', '.join(reasons) if reasons else 'baseline maintenance score'} "
+                f"with estimated {risk_reduction} pts potential risk reduction."
+            )
+
+            # Actionable recommendations
+            recs = []
+            if is_unprotected:
+                recs.append("Add automated regression test coverage for public functions.")
+            if complexity > 15:
+                recs.append("Refactor branching logic to reduce cyclomatic nesting.")
+            if defects > 0:
+                recs.append("Conduct focused code review targeting recurring historical defect patterns.")
+            if is_concentrated:
+                recs.append("Schedule pair programming/knowledge transfer to distribute module ownership.")
             if not recs:
-                recs.append("Perform routine audit of module interfaces and dependencies.")
+                recs.append("Audit module interfaces and monitor for future volatility.")
 
             items.append({
                 "target_path": path,
                 "priority": cls._priority(composite_score),
                 "risk_score": composite_score,
-                "evidence": evidence,
-                "contributing_signals": contributing,
+                "risk_reduction_potential": risk_reduction,
+                "remediation_effort": effort,
+                "confidence": "HIGH" if commits >= 5 else "MEDIUM",
+                "ranking_rationale": ranking_rationale,
+                "evidence": {
+                    "commits_count": commits,
+                    "defect_fixes_count": defects,
+                    "cyclomatic_complexity": complexity,
+                    "technical_debt_score": tech_debt,
+                    "direct_dependents": dependents,
+                    "unprotected_by_tests": is_unprotected,
+                    "concentrated_module_ownership": is_concentrated
+                },
+                "contributing_signals": {
+                    "defect_risk": round(s_defect, 1),
+                    "technical_debt": round(s_debt, 1),
+                    "change_frequency": round(s_churn, 1),
+                    "dependency_impact": round(s_dep, 1),
+                    "protection_and_ownership_gaps": round(s_gap, 1)
+                },
                 "affected_components": [Path(path).parent.as_posix()],
                 "recommended_investigation": " ".join(recs)
             })
 
         # Sort descending by priority score and assign ranks
-        items.sort(key=lambda x: x["risk_score"], reverse=True)
+        items.sort(key=lambda x: (x["risk_score"], x["risk_reduction_potential"]), reverse=True)
         ranked_items = []
         for idx, it in enumerate(items[:25], start=1):
             ranked_items.append({

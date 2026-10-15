@@ -1,5 +1,5 @@
 import React from 'react';
-import { ListOrdered, AlertTriangle, HelpCircle, ArrowRight } from 'lucide-react';
+import { ListOrdered, AlertTriangle, ArrowRight } from 'lucide-react';
 import { FixPriorityItem } from '../types';
 
 interface FixPriorityPageProps {
@@ -30,7 +30,7 @@ export const FixPriorityPage: React.FC<FixPriorityPageProps> = ({
           Multi-Signal Fix-Priority Engine
         </h1>
         <p style={{ fontSize: '14px', color: 'var(--text-secondary)', marginTop: '4px' }}>
-          Synthesizes defect probability, technical debt density, change volatility, test protection gaps, and ownership concentration into explainable remediation priorities.
+          Ranks source components using defect probability, technical debt density, change frequency, dependency blast radius, and estimated remediation effort.
         </p>
       </div>
 
@@ -49,9 +49,9 @@ export const FixPriorityPage: React.FC<FixPriorityPageProps> = ({
           </div>
         </div>
         <div>
-          <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>MEDIUM / LOW</span>
-          <div style={{ fontSize: '24px', fontWeight: 700, color: 'var(--risk-medium)' }}>
-            {items.filter(i => i.priority === 'MEDIUM' || i.priority === 'LOW').length}
+          <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>AVERAGE RISK REDUCTION</span>
+          <div style={{ fontSize: '24px', fontWeight: 700, color: 'var(--accent-sky)' }}>
+            ~{Math.round(items.reduce((acc, i) => acc + (i.risk_reduction_potential ?? 0), 0) / Math.max(items.length, 1))} pts
           </div>
         </div>
       </div>
@@ -59,7 +59,12 @@ export const FixPriorityPage: React.FC<FixPriorityPageProps> = ({
       {/* Prioritized List Cards */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
         {items.map((item) => (
-          <div key={item.rank} className="card" style={{ display: 'flex', flexDirection: 'column', gap: '12px', borderLeft: item.priority === 'CRITICAL' ? '4px solid var(--risk-critical)' : '4px solid var(--accent-sky)' }}>
+          <div key={item.rank} className="card" style={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '12px',
+            borderLeft: item.priority === 'CRITICAL' ? '4px solid var(--risk-critical)' : '4px solid var(--accent-sky)'
+          }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '10px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                 <span style={{
@@ -78,11 +83,28 @@ export const FixPriorityPage: React.FC<FixPriorityPageProps> = ({
                 </code>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                {item.remediation_effort && (
+                  <span className="risk-badge" style={{ background: '#1e293b', color: 'var(--text-secondary)', border: '1px solid var(--border-color)' }}>
+                    Effort: {item.remediation_effort}
+                  </span>
+                )}
+                {item.risk_reduction_potential !== undefined && (
+                  <span className="risk-badge" style={{ background: 'rgba(16, 185, 129, 0.1)', color: 'var(--risk-low)', border: '1px solid rgba(16, 185, 129, 0.3)' }}>
+                    -{item.risk_reduction_potential} pts Reduction
+                  </span>
+                )}
                 <span className={`risk-badge ${item.priority}`}>
-                  {item.priority} PRIORITY ({item.risk_score}/100)
+                  {item.priority} ({item.risk_score}/100)
                 </span>
               </div>
             </div>
+
+            {/* Ranking Rationale (P0.6 Fix) */}
+            {item.ranking_rationale && (
+              <div style={{ fontSize: '12px', color: 'var(--accent-sky)' }}>
+                <strong>Ranking Rationale:</strong> {item.ranking_rationale}
+              </div>
+            )}
 
             {/* Recommended Developer Investigation */}
             <div style={{
@@ -94,7 +116,7 @@ export const FixPriorityPage: React.FC<FixPriorityPageProps> = ({
               color: 'var(--text-primary)',
               lineHeight: 1.5
             }}>
-              <strong style={{ color: 'var(--accent-sky)', marginRight: '6px' }}>
+              <strong style={{ color: '#f8fafc', marginRight: '6px' }}>
                 Recommended Investigation:
               </strong>
               {item.recommended_investigation}
@@ -102,11 +124,11 @@ export const FixPriorityPage: React.FC<FixPriorityPageProps> = ({
 
             {/* Contributing Signals Bar */}
             <div style={{ display: 'flex', gap: '14px', flexWrap: 'wrap', fontSize: '12px', color: 'var(--text-secondary)' }}>
-              <span>Defect Risk: <strong>{item.contributing_signals.defect_risk}</strong></span>
+              <span>Defects: <strong>{item.contributing_signals.defect_risk}</strong></span>
               <span>Tech Debt: <strong>{item.contributing_signals.technical_debt}</strong></span>
-              <span>Change Churn: <strong>{item.contributing_signals.change_frequency}</strong></span>
-              <span>Dep Impact: <strong>{item.contributing_signals.dependency_impact}</strong></span>
-              <span>Test/Owner Gap: <strong>{item.contributing_signals.protection_and_ownership_gaps}</strong></span>
+              <span>Churn: <strong>{item.contributing_signals.change_frequency}</strong></span>
+              <span>Dependency Blast: <strong>{item.contributing_signals.dependency_impact}</strong></span>
+              <span>Test Gap: <strong>{item.contributing_signals.protection_and_ownership_gaps}</strong></span>
             </div>
 
             {/* Footer with Evidence trigger */}
@@ -118,7 +140,7 @@ export const FixPriorityPage: React.FC<FixPriorityPageProps> = ({
                 onClick={() => onViewEvidence(
                   `Priority #${item.rank}: ${item.target_path}`,
                   'Remediation Evidence Signals',
-                  { metrics: item.evidence, contributing_signals: item.contributing_signals }
+                  { metrics: item.evidence, contributing_signals: item.contributing_signals, ranking_rationale: item.ranking_rationale }
                 )}
                 className="btn btn-secondary"
                 style={{ padding: '3px 8px', fontSize: '11px' }}
