@@ -34,6 +34,16 @@ export const RiskEvolutionPage: React.FC<RiskEvolutionPageProps> = ({
         </p>
       </div>
 
+      {/* Methodological Distinction Box (P0.2) */}
+      <div className="card" style={{ borderLeft: '4px solid var(--accent-sky)', backgroundColor: 'rgba(56, 189, 248, 0.04)' }}>
+        <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--accent-sky)', marginBottom: '4px' }}>
+          Methodological Distinction: Overall Snapshot Risk vs. Period Velocity Risk
+        </div>
+        <p style={{ fontSize: '13px', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+          The <strong>Overall Repository Risk Score</strong> (Feature 2) represents a comprehensive 7-dimension architectural, socio-technical, and test health evaluation of the repository snapshot. In contrast, the <strong>Period Velocity Risk</strong> below measures short-term release volatility, churn intensity, defect repair pressure, and author concentration <em>strictly within each individual calendar month</em>.
+        </p>
+      </div>
+
       {/* Trajectory Header */}
       <div className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px' }}>
         <div>
@@ -57,7 +67,7 @@ export const RiskEvolutionPage: React.FC<RiskEvolutionPageProps> = ({
       {/* Visual Timeline Milestones */}
       <div className="card">
         <h3 style={{ fontSize: '15px', fontWeight: 600, color: '#f8fafc', marginBottom: '16px' }}>
-          Chronological Calendar Windows (Deduplicated)
+          Chronological Calendar Windows &amp; Velocity Scores
         </h3>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
@@ -113,7 +123,19 @@ export const RiskEvolutionPage: React.FC<RiskEvolutionPageProps> = ({
                     <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
                       Window ended {new Date(point.recorded_at).toLocaleDateString()}
                     </span>
+                    {point.score_type && (
+                      <span className="risk-badge" style={{ background: '#1e293b', fontSize: '10px', color: 'var(--text-secondary)' }}>
+                        {point.score_type}
+                      </span>
+                    )}
                   </div>
+
+                  {/* Explicit Monthly Shift Explanation (P0.2) */}
+                  {point.shift_explanation && (
+                    <div style={{ fontSize: '13px', color: 'var(--text-primary)', marginTop: '4px', marginBottom: '8px', lineHeight: 1.4 }}>
+                      <strong>Signal Analysis:</strong> {point.shift_explanation}
+                    </div>
+                  )}
 
                   {/* Correlated Root Causes */}
                   {point.root_cause_analysis && point.root_cause_analysis.length > 0 ? (

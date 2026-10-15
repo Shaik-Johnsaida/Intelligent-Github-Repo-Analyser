@@ -77,45 +77,51 @@ class FixPriorityEngine:
             else:
                 effort = "LOW"
 
-            # Risk reduction potential: higher for high-composite, high-dependent components
-            risk_reduction = round(composite_score * (0.8 if is_unprotected else 0.6), 1)
+            # Risk reduction potential (P1.3): Positive reduction value with post-remediation score
+            post_remediation_score = round(max(5.0, composite_score * (0.25 if is_unprotected else 0.4)), 1)
+            risk_reduction_pts = round(composite_score - post_remediation_score, 1)
+            risk_reduction_pct = round((risk_reduction_pts / max(composite_score, 1.0)) * 100, 1)
 
             # Explainable ranking rationale
             reasons = []
             if defects > 0:
-                reasons.append(f"{defects} historical defect patches")
+                reasons.append(f"{defects} historical bug fixes")
             if complexity > 15:
-                reasons.append(f"high cyclomatic complexity ({complexity})")
+                reasons.append(f"cyclomatic complexity {complexity}")
             if dependents > 0:
                 reasons.append(f"{dependents} downstream dependents")
             if is_unprotected:
-                reasons.append("unprotected by unit tests")
+                reasons.append("unprotected by tests")
             if is_concentrated:
                 reasons.append("single-contributor ownership silo")
 
             ranking_rationale = (
-                f"Ranked based on {', '.join(reasons) if reasons else 'baseline maintenance score'} "
-                f"with estimated {risk_reduction} pts potential risk reduction."
+                f"Ranked based on {', '.join(reasons) if reasons else 'baseline maintenance score'}. "
+                f"Remediation reduces risk from {composite_score} to {post_remediation_score} (+{risk_reduction_pts} pts / {risk_reduction_pct}% reduction)."
             )
 
-            # Actionable recommendations
+            # Component-specific actionable recommendations (P1.3)
             recs = []
             if is_unprotected:
-                recs.append("Add automated regression test coverage for public functions.")
+                recs.append(f"Author automated regression tests for '{Path(path).name}' (currently 0% test coverage; {dependents} downstream modules depend on its exports).")
             if complexity > 15:
-                recs.append("Refactor branching logic to reduce cyclomatic nesting.")
+                recs.append(f"Decompose complex control flow (cyclomatic complexity: {complexity}, {loc} LOC) into smaller single-responsibility helper functions.")
             if defects > 0:
-                recs.append("Conduct focused code review targeting recurring historical defect patterns.")
+                recs.append(f"Audit {defects} historical bug-fix patches in this file to verify boundary validations and prevent regression.")
             if is_concentrated:
-                recs.append("Schedule pair programming/knowledge transfer to distribute module ownership.")
+                recs.append(f"Conduct knowledge transfer and peer review for module '{mod_name}' to dismantle single-contributor ownership silo.")
+            if commits > 5:
+                recs.append(f"Stabilize change cadence ({commits} historical revisions); require regression checks before future modifications.")
             if not recs:
-                recs.append("Audit module interfaces and monitor for future volatility.")
+                recs.append(f"Maintain routine test coverage and monitor interface changes across {dependents} downstream dependents.")
 
             items.append({
                 "target_path": path,
                 "priority": cls._priority(composite_score),
                 "risk_score": composite_score,
-                "risk_reduction_potential": risk_reduction,
+                "post_remediation_score": post_remediation_score,
+                "risk_reduction_potential": risk_reduction_pts,
+                "risk_reduction_pct": risk_reduction_pct,
                 "remediation_effort": effort,
                 "confidence": "HIGH" if commits >= 5 else "MEDIUM",
                 "ranking_rationale": ranking_rationale,
@@ -126,7 +132,8 @@ class FixPriorityEngine:
                     "technical_debt_score": tech_debt,
                     "direct_dependents": dependents,
                     "unprotected_by_tests": is_unprotected,
-                    "concentrated_module_ownership": is_concentrated
+                    "concentrated_module_ownership": is_concentrated,
+                    "loc": loc
                 },
                 "contributing_signals": {
                     "defect_risk": round(s_defect, 1),
@@ -135,7 +142,7 @@ class FixPriorityEngine:
                     "dependency_impact": round(s_dep, 1),
                     "protection_and_ownership_gaps": round(s_gap, 1)
                 },
-                "affected_components": [Path(path).parent.as_posix()],
+                "affected_components": [mod_name],
                 "recommended_investigation": " ".join(recs)
             })
 

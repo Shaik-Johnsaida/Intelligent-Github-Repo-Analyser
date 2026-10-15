@@ -48,8 +48,10 @@ class RiskFingerprintEngine:
         complexity_density = (total_cyclomatic / source_loc_safe) * 100
         high_complex_ratio = len(high_complex_files) / total_source_files
 
-        # Formula: Density (0-40 pts) + Ratio of complex files (0-60 pts)
-        struct_score = min(100.0, round(min(complexity_density * 4.0, 40.0) + (high_complex_ratio * 60.0), 1))
+        # Calibrated Formula: Density scaling (0-35 pts) + High-complexity ratio (0-45 pts)
+        density_pts = min(35.0, (complexity_density / 25.0) * 35.0)
+        ratio_pts = min(45.0, (high_complex_ratio / 0.35) * 45.0)
+        struct_score = min(100.0, round(density_pts + ratio_pts, 1))
         struct_dim = {
             "name": "Structural Risk",
             "score": struct_score,
@@ -62,32 +64,44 @@ class RiskFingerprintEngine:
             "contributing_factors": ["High branching density in core modules"] if high_complex_files else ["Well-partitioned modular control flow"],
             "responsible_components": high_complex_files[:5],
             "metrics": {
-                "formula": "min(100, (cyclomatic/LOC * 400) + (high_complex_files/total_source * 60))",
+                "formula": "round(min(35, (density/25)*35) + min(45, (ratio/0.35)*45), 1)",
                 "complexity_density": round(complexity_density, 2),
                 "high_complexity_ratio": round(high_complex_ratio, 3),
-                "avg_complexity": round(avg_complexity, 1)
+                "avg_complexity": round(avg_complexity, 1),
+                "calibration_note": "Structural scores reflect maintainability friction and cognitive complexity; high LOC alone does not imply defect risk."
             }
         }
 
-        # 2. Defect Risk: Ratio of defect-fixing commits and defect density per KLOC
+        # 2. Defect Risk: Ratio of defect-fixing commits, defect density per KLOC, and test protection
         total_commits = max(git_data.get("total_commits", 0), 1)
         defect_fixes_total = sum(c.get("defect_fixes", 0) for p, c in file_churn.items() if LanguageDetector.is_source_code(p))
         defect_source_files = [p for p, c in file_churn.items() if c.get("defect_fixes", 0) > 0 and LanguageDetector.is_source_code(p)]
         
         defect_commit_ratio = defect_fixes_total / total_commits
         defects_per_kloc = (defect_fixes_total / (source_loc_safe / 1000.0))
+        protection_ratio = test_data.get("protection_ratio", 0.0)
 
         if has_history:
-            defect_score = min(100.0, round(min(defect_commit_ratio * 150.0, 60.0) + min(defects_per_kloc * 5.0, 40.0), 1))
+            # Calibrated Defect Risk: Separates active maintenance from defect-proneness
+            # 20-30% bug-fix commits reflects healthy issue resolution cadence (0-30 pts)
+            commit_ratio_pts = min(30.0, (defect_commit_ratio / 0.50) * 30.0)
+            # Defect density per KLOC sublinear scale (0-35 pts)
+            density_pts = min(35.0, (1.0 - math.exp(-defects_per_kloc / 8.0)) * 35.0)
+            # Protection modifier: Missing test protection amplifies defect risk up to 25%
+            test_exposure = 1.0 + (0.25 * (1.0 - (protection_ratio / 100.0)))
+            defect_score = min(100.0, round((commit_ratio_pts + density_pts) * test_exposure, 1))
+
             defect_evidence = [
-                f"{defect_fixes_total} commits explicitly addressed bugs ({round(defect_commit_ratio * 100, 1)}% of commit history).",
+                f"{defect_fixes_total} commits explicitly addressed bugs or issues ({round(defect_commit_ratio * 100, 1)}% of commit history).",
                 f"Historical defect patch density is {round(defects_per_kloc, 2)} fixes per 1,000 source LOC.",
-                f"{len(defect_source_files)} source files required historical defect remediation."
+                f"{len(defect_source_files)} source files required historical defect remediation.",
+                f"Test protection modifier: {round(test_exposure, 2)}x based on {protection_ratio}% automated test coverage."
             ]
         else:
             defect_score = 15.0
             defect_evidence = ["Insufficient historical commit depth (< 5 commits) to reliably quantify defect risk."]
 
+        defect_classification_summary = git_data.get("defect_classification_summary", {})
         defect_dim = {
             "name": "Defect Risk",
             "score": defect_score,
@@ -96,9 +110,12 @@ class RiskFingerprintEngine:
             "contributing_factors": ["Recurring defect remediation hotspots"] if defect_source_files else ["Low historical defect incidence"],
             "responsible_components": defect_source_files[:5],
             "metrics": {
-                "formula": "min(100, (defect_commits/total_commits * 150) + min(fixes_per_kloc * 5, 40))",
+                "formula": "round((min(30, (ratio/0.50)*30) + (1-exp(-density/8))*35) * (1 + 0.25*(1-protection/100)), 1)",
                 "defect_commit_ratio": round(defect_commit_ratio, 3),
-                "defects_per_kloc": round(defects_per_kloc, 2)
+                "defects_per_kloc": round(defects_per_kloc, 2),
+                "classification_method": defect_classification_summary.get("method", "Word-boundary regex with issue tracker ticket linkage"),
+                "verified_issue_fixes": defect_classification_summary.get("verified_issue_fixes_count", 0),
+                "calibration_note": "A high percentage of bug-fixing commits reflects project maturity and active maintenance practices alongside defect risk."
             }
         }
 
@@ -183,10 +200,10 @@ class RiskFingerprintEngine:
             }
         }
 
-        # 6. Dependency Risk: Calibrated sublinear saturation model (P0.1)
-        # Avoids 100/100 saturation: 50 deps -> 34, 114 deps -> 61, 200 deps -> 81
+        # 6. Dependency Risk: Calibrated sublinear saturation model (P0.1, P1.3)
+        # Avoids 100/100 saturation: 50 deps -> 27, 114 deps -> 51, 200 deps -> 71
         total_deps = dep_data.get("total_dependencies", 0)
-        dep_score = round(min(100.0, 100.0 * (1.0 - math.exp(-total_deps / 120.0))), 1)
+        dep_score = round(min(100.0, 100.0 * (1.0 - math.exp(-total_deps / 160.0))), 1)
         dep_dim = {
             "name": "Dependency Risk",
             "score": dep_score,
@@ -198,8 +215,9 @@ class RiskFingerprintEngine:
             "contributing_factors": ["Expansive external dependency surface"] if dep_score > 50 else ["Moderate/minimal third-party dependencies"],
             "responsible_components": list(dep_data.get("dependencies", {}).keys())[:5],
             "metrics": {
-                "formula": "round(100 * (1 - exp(-total_dependencies / 120)), 1)",
-                "total_dependencies": total_deps
+                "formula": "round(100 * (1 - exp(-total_dependencies / 160)), 1)",
+                "total_dependencies": total_deps,
+                "calibration_note": "Dependency counts represent third-party integration surface and supply-chain maintenance exposure; dependencies are not presumed inherently defective."
             }
         }
 

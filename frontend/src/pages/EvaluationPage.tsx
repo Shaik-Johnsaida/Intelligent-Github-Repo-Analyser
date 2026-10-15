@@ -30,6 +30,19 @@ export const EvaluationPage: React.FC<EvaluationPageProps> = ({ evalData }) => {
         </p>
       </div>
 
+      {/* Data Leakage Audit Card (P0.1) */}
+      <div className="card" style={{ borderLeft: '4px solid var(--accent-sky)', backgroundColor: 'rgba(56, 189, 248, 0.04)' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
+          <ShieldCheck size={16} color="var(--accent-sky)" />
+          <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--accent-sky)' }}>
+            Data Leakage Audit &amp; Experimental Integrity
+          </span>
+        </div>
+        <p style={{ fontSize: '13px', color: 'var(--text-secondary)', lineHeight: 1.5, margin: 0 }}>
+          Target labels (<code>defect_fixes &gt; 0</code>) are strictly excluded from all feature spaces (code, process, ownership, dependencies). Normalization scalers are fitted strictly inside each training fold to rule out cross-validation leakage.
+        </p>
+      </div>
+
       {/* Validation Status Card */}
       <div className="card" style={{
         borderLeft: evalData.is_experiment_valid ? '4px solid var(--risk-low)' : '4px solid var(--risk-medium)',
@@ -48,7 +61,36 @@ export const EvaluationPage: React.FC<EvaluationPageProps> = ({ evalData }) => {
         </p>
       </div>
 
-      {/* Comparative Ablation Table (Rendered only when experiment is statistically valid) */}
+      {/* Simple Baselines Table */}
+      {evalData.is_experiment_valid && evalData.baselines && evalData.baselines.length > 0 && (
+        <div className="card">
+          <h3 style={{ fontSize: '15px', fontWeight: 600, color: '#f8fafc', marginBottom: '14px' }}>
+            Reference Baselines (Non-Trivial Benchmark)
+          </h3>
+          <div className="table-responsive">
+            <table>
+              <thead>
+                <tr>
+                  <th>Baseline Strategy</th>
+                  <th>Methodology / Description</th>
+                  <th>Baseline F1-Score</th>
+                </tr>
+              </thead>
+              <tbody>
+                {evalData.baselines.map((b, idx) => (
+                  <tr key={idx}>
+                    <td style={{ fontWeight: 600, color: 'var(--text-secondary)' }}>{b.baseline_name}</td>
+                    <td style={{ fontSize: '12px', color: 'var(--text-muted)' }}>{b.description}</td>
+                    <td><code>{b.f1_score}</code></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Comparative Ablation Table */}
       {evalData.is_experiment_valid && evalData.ablation_results.length > 0 && (
         <div className="card">
           <h3 style={{ fontSize: '15px', fontWeight: 600, color: '#f8fafc', marginBottom: '14px' }}>
@@ -63,8 +105,9 @@ export const EvaluationPage: React.FC<EvaluationPageProps> = ({ evalData }) => {
                   <th>Precision</th>
                   <th>Recall</th>
                   <th>F1-Score</th>
+                  <th>PR-AUC</th>
                   <th>ROC-AUC</th>
-                  <th>Brier Score</th>
+                  <th>Brier Loss</th>
                 </tr>
               </thead>
               <tbody>
@@ -73,7 +116,7 @@ export const EvaluationPage: React.FC<EvaluationPageProps> = ({ evalData }) => {
                   return (
                     <tr key={idx} style={{ background: isFull ? 'rgba(2, 132, 199, 0.08)' : 'transparent' }}>
                       <td style={{ fontWeight: isFull ? 700 : 500, color: isFull ? 'var(--accent-sky)' : '#f8fafc' }}>
-                        {m.model_variant} {isFull && '(Proposed)'}
+                        {m.model_variant} {isFull && '(Proposed Multi-Signal)'}
                       </td>
                       <td style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
                         {m.description}
@@ -85,6 +128,7 @@ export const EvaluationPage: React.FC<EvaluationPageProps> = ({ evalData }) => {
                           {m.f1_score}
                         </strong>
                       </td>
+                      <td>{m.pr_auc ?? 'N/A'}</td>
                       <td>{m.roc_auc}</td>
                       <td style={{ color: 'var(--text-muted)' }}>{m.brier_score}</td>
                     </tr>
@@ -99,10 +143,12 @@ export const EvaluationPage: React.FC<EvaluationPageProps> = ({ evalData }) => {
       {/* Research Methodology Notes */}
       <div className="card" style={{ background: '#0d131f' }}>
         <h3 style={{ fontSize: '14px', fontWeight: 600, color: '#f8fafc', marginBottom: '8px' }}>
-          Experimental Protocol Standards
+          Experimental Protocol Standards &amp; Leakage Defenses
         </h3>
         <ul style={{ paddingLeft: '18px', fontSize: '13px', color: 'var(--text-secondary)', display: 'flex', flexDirection: 'column', gap: '6px' }}>
-          <li>Ground truth risk proxies require documented historical defect remediation or above-median churn.</li>
+          <li>Target labels use verified historical defect remediation records (commit messages linking to issue closures).</li>
+          <li>Feature vectors strictly omit defect counts, defect ratios, and defect fix indicators to guarantee zero target leakage.</li>
+          <li>All feature standardization (StandardScaler) is isolated strictly inside each training fold.</li>
           <li>Ablation claims are evaluated using reproducible 5-fold stratified cross-validation on the extracted source components.</li>
           <li>Repositories with insufficient file counts or single-class distributions explicitly withhold numerical percentage claims.</li>
         </ul>

@@ -121,18 +121,35 @@ def get_risk_timeline(repo_id: int, db: Session = Depends(get_db)):
             "commit_hash": p.commit_hash,
             "risk_score": p.risk_score,
             "risk_delta": p.risk_delta,
+            "score_type": "PERIOD_VELOCITY",
             "recorded_at": p.recorded_at,
+            "shift_explanation": p.contributing_events[0] if (p.contributing_events and len(p.contributing_events) > 0) else None,
             "contributing_events": p.contributing_events or [],
             "root_cause_analysis": p.root_cause_analysis or []
         }
         for p in points
     ]
-    shifts = [p for p in timeline if abs(p.get("risk_delta", 0)) >= 10.0]
-    trend = "INCREASING" if (timeline and timeline[-1]["risk_score"] - timeline[0]["risk_score"] > 10) else "STABLE"
+    shifts = [p for p in timeline if abs(p.get("risk_delta", 0)) >= 8.0]
+    if len(timeline) >= 2:
+        net_delta = timeline[-1]["risk_score"] - timeline[0]["risk_score"]
+        if net_delta >= 10.0:
+            trend = "INCREASING"
+            summary = f"Risk trajectory is increasing (+{round(net_delta, 1)} pts over observed periods), indicating deteriorating stability."
+        elif net_delta <= -10.0:
+            trend = "DECREASING"
+            summary = f"Risk trajectory is decreasing ({round(net_delta, 1)} pts over observed periods), indicating improving repository stability."
+        else:
+            trend = "STABLE"
+            summary = f"Risk trajectory is stable (net shift {round(net_delta, 1)} pts across observed periods)."
+    else:
+        trend = "STABLE"
+        summary = "Stable baseline across available history."
+
     return RiskTimelineResponse(
         repository_id=repo.id,
         timeline=timeline,
         overall_trend=trend,
+        trajectory_summary=summary,
         significant_shifts=shifts
     )
 
@@ -219,10 +236,12 @@ def get_fix_priority(repo_id: int, db: Session = Depends(get_db)):
                 "target_path": it.target_path,
                 "priority": it.priority,
                 "risk_score": it.risk_score,
-                "risk_reduction_potential": round(it.risk_score * 0.7, 1),
-                "remediation_effort": "HIGH" if it.risk_score >= 70 else ("MEDIUM" if it.risk_score >= 40 else "LOW"),
-                "ranking_rationale": f"Ranked #{it.rank} based on synthesized defect risk and dependency impact.",
-                "confidence": "HIGH",
+                "post_remediation_score": (it.evidence or {}).get("post_remediation_score", round(it.risk_score * 0.35, 1)),
+                "risk_reduction_potential": (it.evidence or {}).get("risk_reduction_potential", round(it.risk_score * 0.65, 1)),
+                "risk_reduction_pct": (it.evidence or {}).get("risk_reduction_pct", 65.0),
+                "remediation_effort": (it.evidence or {}).get("remediation_effort", "HIGH" if it.risk_score >= 70 else ("MEDIUM" if it.risk_score >= 40 else "LOW")),
+                "ranking_rationale": (it.evidence or {}).get("ranking_rationale", f"Ranked #{it.rank} based on synthesized defect risk and dependency impact."),
+                "confidence": (it.evidence or {}).get("confidence", "HIGH"),
                 "evidence": it.evidence,
                 "contributing_signals": it.contributing_signals,
                 "affected_components": it.affected_components,
@@ -267,7 +286,10 @@ def get_evaluation(repo_id: int, db: Session = Depends(get_db)):
             sample_size=stored_eval.get("sample_size", 0),
             positive_labels=stored_eval.get("positive_labels", 0),
             negative_labels=stored_eval.get("negative_labels", 0),
+            positive_rate_pct=stored_eval.get("positive_rate_pct"),
+            baselines=stored_eval.get("baselines", []),
             ablation_results=stored_eval.get("ablation_results", []),
+            leakage_audit=stored_eval.get("leakage_audit"),
             conclusion=stored_eval.get("conclusion", "")
         )
 

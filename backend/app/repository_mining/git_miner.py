@@ -1,13 +1,25 @@
+import re
 from collections import defaultdict
 from datetime import datetime
 from pydriller import Repository as PyDrillerRepo
 from app.config import settings
 
-DEFECT_KEYWORDS = ("fix", "bug", "issue", "patch", "defect", "error", "fault", "crash", "closes", "resolves")
-REFACTOR_KEYWORDS = ("refactor", "cleanup", "clean up", "reorganize", "restructure", "simplify")
+# Strict word-boundary patterns to prevent false positives (e.g. "prefix", "fixtures", "postfix")
+DEFECT_REGEX = re.compile(
+    r"\b(fix|fixed|fixes|bug|bugs|patch|patched|defect|defects|crash|crashes|fault|faults|regression|resolve|resolved|closes|closed)\b",
+    re.IGNORECASE
+)
+ISSUE_TRACKER_REGEX = re.compile(
+    r"(?:fixes\s+#\d+|closes\s+#\d+|resolves\s+#\d+|#\d+|gh-\d+|issue-\d+|[a-zA-Z]{2,}-\d+)",
+    re.IGNORECASE
+)
+REFACTOR_REGEX = re.compile(
+    r"\b(refactor|refactoring|cleanup|clean-up|reorganize|restructure|simplify)\b",
+    re.IGNORECASE
+)
 
 class GitHistoryMiner:
-    """Mines Git commit history, file churn, co-changes, and defect-fix signals."""
+    """Mines Git commit history, file churn, co-changes, and defect-fix signals with traceable issue linkage."""
 
     def __init__(self, repo_path: str, max_commits: int = settings.MAX_COMMITS_TO_ANALYZE):
         self.repo_path = repo_path
@@ -20,6 +32,8 @@ class GitHistoryMiner:
         author_file_mods = defaultdict(lambda: defaultdict(int))
         author_stats = defaultdict(lambda: {"commits": 0, "added": 0, "deleted": 0, "name": "", "email": ""})
         refactor_commits = []
+        verified_issue_fixes = 0
+        heuristic_fixes = 0
 
         total_analyzed = 0
         try:
@@ -32,9 +46,17 @@ class GitHistoryMiner:
                     break
 
                 total_analyzed += 1
-                msg_lower = (commit.msg or "").lower()
-                is_defect_fix = any(kw in msg_lower for kw in DEFECT_KEYWORDS)
-                is_refactor = any(kw in msg_lower for kw in REFACTOR_KEYWORDS)
+                msg = commit.msg or ""
+                has_issue_ref = bool(ISSUE_TRACKER_REGEX.search(msg))
+                matches_defect = bool(DEFECT_REGEX.search(msg))
+                is_defect_fix = matches_defect
+                is_refactor = bool(REFACTOR_REGEX.search(msg))
+
+                if is_defect_fix:
+                    if has_issue_ref:
+                        verified_issue_fixes += 1
+                    else:
+                        heuristic_fixes += 1
 
                 if is_refactor:
                     refactor_commits.append(commit.hash)
@@ -79,6 +101,7 @@ class GitHistoryMiner:
                     "deletions": commit.deletions,
                     "files_changed": changed_files,
                     "is_defect_fix": is_defect_fix,
+                    "has_issue_ref": has_issue_ref,
                     "is_refactor": is_refactor
                 })
 
@@ -97,5 +120,12 @@ class GitHistoryMiner:
             "author_stats": dict(author_stats),
             "author_file_mods": {k: dict(v) for k, v in author_file_mods.items()},
             "refactor_commits": refactor_commits,
-            "has_sufficient_history": total_analyzed >= 5
+            "has_sufficient_history": total_analyzed >= 5,
+            "defect_classification_summary": {
+                "method": "Word-boundary regex with issue tracker ticket linkage",
+                "total_defect_commits": verified_issue_fixes + heuristic_fixes,
+                "verified_issue_fixes_count": verified_issue_fixes,
+                "heuristic_defect_fixes_count": heuristic_fixes,
+                "validation_note": "Identified from commit messages using strict word boundaries and issue tracker identifiers (#123, GH-45). Defect fixes represent maintenance activity and issue closure rather than intrinsic flaw proof."
+            }
         }

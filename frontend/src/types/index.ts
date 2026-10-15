@@ -82,9 +82,12 @@ export interface RiskTimelinePoint {
   commit_hash?: string;
   risk_score: number;
   risk_delta: number;
+  score_type?: string;
   recorded_at: string;
+  shift_explanation?: string;
   contributing_events: string[];
   root_cause_analysis: RootCauseEvent[];
+  metrics?: Record<string, any>;
 }
 
 export interface RiskTimelineResponse {
@@ -169,7 +172,9 @@ export interface FixPriorityItem {
   target_path: string;
   priority: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
   risk_score: number;
+  post_remediation_score?: number;
   risk_reduction_potential?: number;
+  risk_reduction_pct?: number;
   remediation_effort?: 'LOW' | 'MEDIUM' | 'HIGH';
   ranking_rationale?: string;
   confidence?: string;
@@ -207,14 +212,42 @@ export interface ContractConsistencyResponse {
   coverage?: ContractCoverage;
 }
 
+export interface FoldDetail {
+  fold: number;
+  train_size: number;
+  test_size: number;
+  positive_test_count: number;
+  precision: number;
+  recall: number;
+  f1_score: number;
+  pr_auc: number;
+}
+
 export interface AblationMetric {
   model_variant: string;
   description: string;
   precision: number;
   recall: number;
   f1_score: number;
+  pr_auc?: number;
   roc_auc: number;
   brier_score: number;
+  std_f1?: number;
+  fold_details?: FoldDetail[];
+}
+
+export interface EvaluationBaseline {
+  baseline_name: string;
+  description: string;
+  f1_score: number;
+}
+
+export interface LeakageAudit {
+  audit_passed: boolean;
+  target_variable: string;
+  excluded_features: string[];
+  data_leakage_prevented: boolean;
+  preprocessing_isolated_to_train_folds?: boolean;
 }
 
 export interface EvaluationResponse {
@@ -223,6 +256,9 @@ export interface EvaluationResponse {
   sample_size: number;
   positive_labels: number;
   negative_labels: number;
+  positive_rate_pct?: number;
+  baselines?: EvaluationBaseline[];
   ablation_results: AblationMetric[];
+  leakage_audit?: LeakageAudit;
   conclusion: string;
 }

@@ -52,13 +52,15 @@ class ReportGenerator:
             f"**Longitudinal Trajectory**: `{timeline.get('overall_trend', 'STABLE')}`",
             f"*{timeline.get('trajectory_summary', '')}*",
             "",
-            "| Period (YYYY-MM) | Milestone Commit | Risk Score | Delta | Correlated Events (Non-Causal Attribution) |",
+            "> **Methodological Distinction**: The **Overall Repository Risk** (Section 2) represents a holistic 7-dimension architectural and socio-technical health audit of the current snapshot. In contrast, the **Period Velocity Risk** below measures temporal release stress, code churn surges, defect repair pressure, and author concentration strictly within each individual calendar month.",
+            "",
+            "| Period (YYYY-MM) | Milestone Commit | Period Velocity Score | Delta | Monthly Signal Shift & Correlated Evidence |",
             "| :--- | :--- | :--- | :--- | :--- |",
         ])
 
         for pt in timeline.get("timeline", [])[-8:]:
-            causes = "; ".join(c.get("description", "") for c in pt.get("root_cause_analysis", [])) or "Routine changes"
-            lines.append(f"| {pt.get('period')} | `{pt.get('commit_hash', 'N/A')}` | {pt.get('risk_score')} | {pt.get('risk_delta')} | {causes} |")
+            shift_note = pt.get("shift_explanation") or "; ".join(c.get("description", "") for c in pt.get("root_cause_analysis", [])) or "Routine incremental changes"
+            lines.append(f"| {pt.get('period')} | `{pt.get('commit_hash', 'N/A')}` | {pt.get('risk_score')}/100 | {pt.get('risk_delta'):+0.1f} | {shift_note} |")
 
         lines.extend([
             "",
@@ -78,7 +80,7 @@ class ReportGenerator:
         lines.extend([
             "",
             "## 5. Risk Propagation & Potential Blast Radius",
-            "Downstream blast radius is calculated strictly from transitive graph dependents, separating local component risk from propagation impact.",
+            "Downstream blast radius is calculated strictly from transitive graph dependents, separating local component risk from propagation impact. Edges follow downstream dependency propagation.",
             "",
             "| Target Source Component | Intrinsic Risk | Propagation Impact | Blast Scope | Direct Dependents | Transitive Descendants |",
             "| :--- | :--- | :--- | :--- | :--- | :--- |",
@@ -90,12 +92,18 @@ class ReportGenerator:
         lines.extend([
             "",
             "## 6. Multi-Signal Fix-Priority Ranking",
-            "| Rank | Priority | Component | Score | Effort | Risk Reduction | Rationale & Recommended Investigation |",
-            "| :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
+            "| Rank | Priority | Component | Current Score | Post-Fix Score | Estimated Reduction | Effort | Specific Diagnosis & Recommendation |",
+            "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
         ])
 
         for item in fix_priorities[:8]:
-            lines.append(f"| #{item.get('rank')} | **{item.get('priority')}** | `{item.get('target_path')}` | {item.get('risk_score')} | {item.get('remediation_effort', 'MED')} | -{item.get('risk_reduction_potential', 0)} pts | {item.get('ranking_rationale', '')} *{item.get('recommended_investigation')}* |")
+            current = item.get('risk_score', 0)
+            reduction = item.get('risk_reduction_potential', round(current * 0.65, 1))
+            postfix = item.get('post_remediation_score') or round(max(5.0, current - reduction), 1)
+            reduction_pct = item.get('risk_reduction_pct') or round((reduction / max(current, 1.0)) * 100, 1)
+            effort = item.get('remediation_effort', 'MED')
+            rec = item.get('recommended_investigation', '')
+            lines.append(f"| #{item.get('rank')} | **{item.get('priority')}** | `{item.get('target_path')}` | {current} | {postfix} | +{reduction} pts ({reduction_pct}%) | {effort} | *{rec}* |")
 
         lines.extend([
             "",
@@ -121,12 +129,27 @@ class ReportGenerator:
             "",
             "## 8. Empirical Methodology & Signal Fusion Validation",
             f"- **Validation Status**: {'Valid Empirical 5-Fold Stratified Cross-Validation' if ablation.get('is_experiment_valid') else 'Sample Size Insufficient (Numerical claims withheld)'}",
+            f"- **Data Leakage Audit**: {'Passed — Target defect variables strictly excluded from feature space; preprocessing isolated to training folds.' if ablation.get('leakage_audit', {}).get('audit_passed') else 'Under Audit'}",
             f"- **Conclusion**: {ablation.get('conclusion', '')}",
+        ])
+
+        if ablation.get("is_experiment_valid") and ablation.get("ablation_results"):
+            lines.extend([
+                "",
+                "### Feature Ablation Comparison (Leakage-Free 5-Fold CV)",
+                "| Model Variant | Precision | Recall | F1-Score | PR-AUC | ROC-AUC |",
+                "| :--- | :--- | :--- | :--- | :--- | :--- |"
+            ])
+            for res in ablation.get("ablation_results", []):
+                lines.append(f"| {res.get('model_variant')} | {res.get('precision')} | {res.get('recall')} | **{res.get('f1_score')}** | {res.get('pr_auc')} | {res.get('roc_auc')} |")
+
+        lines.extend([
             "",
             "## 9. Methodological Limitations & Boundaries",
             "- Predictions represent probabilistic indicators derived from historical change records; they do not claim absolute causal proof.",
             "- Socio-technical metrics evaluate codebase knowledge distribution and single-author bottlenecks; they do not assess personal developer performance.",
-            "- Propagation graph potential blast radius reflects transitive structural and co-change links; runtime execution may vary depending on dynamic routing."
+            "- Propagation graph potential blast radius reflects transitive structural and co-change links; runtime execution may vary depending on dynamic routing.",
+            "- Defect-fix classifications identify maintenance events and issue closure records; a high ratio reflects project activity and issue-tracking diligence rather than inherent product flaw."
         ])
 
         return "\n".join(lines)

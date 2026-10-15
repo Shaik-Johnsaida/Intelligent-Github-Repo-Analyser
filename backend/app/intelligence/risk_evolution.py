@@ -56,34 +56,53 @@ class RiskEvolutionEngine:
             last_commit = bucket[-1]
             dt = datetime.fromisoformat(last_commit["datetime"])
 
-            # Calibrated window indicators (strictly executable source files where possible)
+            # Calibrated window indicators
             source_churn_in_bucket = sum(
                 (c["insertions"] + c["deletions"]) for c in bucket
             )
             defect_commits_in_bucket = sum(1 for c in bucket if c.get("is_defect_fix"))
             refactors_in_bucket = sum(1 for c in bucket if c.get("is_refactor"))
             total_bucket_commits = max(len(bucket), 1)
+            authors_in_bucket = set(c.get("author_email", "") for c in bucket)
 
-            # Normalized bounded signals:
-            # Churn factor: Sublinear scale (0 - 30 pts)
-            churn_factor = min(30.0, (source_churn_in_bucket / 2500.0) * 20.0)
-            # Defect fix ratio: (0 - 40 pts)
+            # Normalized bounded signals (P0.2, P1.3):
+            # 1. Churn Surge: Sublinear scale (0 - 25 pts)
+            churn_factor = min(25.0, (source_churn_in_bucket / 3500.0) * 20.0)
+            # 2. Defect Repair Pressure: (0 - 30 pts)
             defect_ratio = defect_commits_in_bucket / total_bucket_commits
-            defect_factor = min(40.0, defect_ratio * 100.0)
-            # Refactoring mitigation: (-15 pts max)
-            refactor_relief = min(15.0, refactors_in_bucket * 3.0)
+            defect_factor = min(30.0, defect_ratio * 40.0)
+            # 3. Contributor Concentration in window: (0 - 15 pts)
+            author_factor = 15.0 if len(authors_in_bucket) == 1 and total_bucket_commits >= 2 else (8.0 if len(authors_in_bucket) == 2 else 0.0)
+            # 4. Refactoring mitigation: (-12 pts max)
+            refactor_relief = min(12.0, refactors_in_bucket * 2.5)
 
-            # Baseline 25.0 pts
-            score = round(min(100.0, max(10.0, 25.0 + churn_factor + defect_factor - refactor_relief)), 1)
+            # Baseline 15.0 pts (calibrated monthly velocity risk)
+            score = round(min(100.0, max(10.0, 15.0 + churn_factor + defect_factor + author_factor - refactor_relief)), 1)
             scores_history.append(score)
 
             delta = round(score - prev_score, 1) if prev_score is not None else 0.0
+
+            # Explicit shift explanation (P0.2)
+            if prev_score is None:
+                shift_explanation = f"Initial period baseline ({score}/100) established across {total_bucket_commits} commits ({source_churn_in_bucket} lines churned)."
+            elif delta > 0:
+                shift_explanation = (
+                    f"Score increased by +{delta} pts (from {prev_score} to {score}) driven by a burst of {source_churn_in_bucket} churned lines, "
+                    f"{defect_commits_in_bucket} defect remediation commits ({round(defect_ratio * 100, 1)}% of period revisions), and {len(authors_in_bucket)} active contributor(s)."
+                )
+            elif delta < 0:
+                shift_explanation = (
+                    f"Score decreased by {delta} pts (from {prev_score} to {score}) reflecting stabilization: "
+                    f"reduced churn ({source_churn_in_bucket} lines), {refactors_in_bucket} refactoring actions, and minimal defect pressure."
+                )
+            else:
+                shift_explanation = f"Score remained stable at {score}/100 across {total_bucket_commits} incremental commits."
 
             # Evidence-based root-cause correlation (P0.4: strict non-causal language)
             root_causes = []
             events = []
 
-            if source_churn_in_bucket > 3000:
+            if source_churn_in_bucket > 2500:
                 events.append(f"Elevated code churn ({source_churn_in_bucket} lines)")
                 root_causes.append({
                     "event_type": "Code Churn Surge",
@@ -115,9 +134,18 @@ class RiskEvolutionEngine:
                 "commit_hash": last_commit["hash"][:8],
                 "risk_score": score,
                 "risk_delta": delta,
+                "score_type": "PERIOD_VELOCITY",
                 "recorded_at": dt,
+                "shift_explanation": shift_explanation,
                 "contributing_events": events if events else ["Routine incremental changes"],
-                "root_cause_analysis": root_causes
+                "root_cause_analysis": root_causes,
+                "metrics": {
+                    "churn_lines": source_churn_in_bucket,
+                    "commits_count": total_bucket_commits,
+                    "defect_commits": defect_commits_in_bucket,
+                    "refactor_commits": refactors_in_bucket,
+                    "active_authors": len(authors_in_bucket)
+                }
             })
             prev_score = score
 

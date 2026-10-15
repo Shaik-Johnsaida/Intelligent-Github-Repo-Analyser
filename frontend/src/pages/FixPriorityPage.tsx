@@ -82,7 +82,7 @@ export const FixPriorityPage: React.FC<FixPriorityPageProps> = ({
                   {item.target_path}
                 </code>
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                 {item.remediation_effort && (
                   <span className="risk-badge" style={{ background: '#1e293b', color: 'var(--text-secondary)', border: '1px solid var(--border-color)' }}>
                     Effort: {item.remediation_effort}
@@ -90,11 +90,16 @@ export const FixPriorityPage: React.FC<FixPriorityPageProps> = ({
                 )}
                 {item.risk_reduction_potential !== undefined && (
                   <span className="risk-badge" style={{ background: 'rgba(16, 185, 129, 0.1)', color: 'var(--risk-low)', border: '1px solid rgba(16, 185, 129, 0.3)' }}>
-                    -{item.risk_reduction_potential} pts Reduction
+                    +{item.risk_reduction_potential} pts ({item.risk_reduction_pct ?? Math.round((item.risk_reduction_potential / Math.max(item.risk_score, 1)) * 100)}% reduction)
+                  </span>
+                )}
+                {item.post_remediation_score !== undefined && (
+                  <span className="risk-badge" style={{ background: '#1e293b', color: 'var(--accent-sky)', border: '1px solid var(--border-color)' }}>
+                    Target: {item.post_remediation_score}/100
                   </span>
                 )}
                 <span className={`risk-badge ${item.priority}`}>
-                  {item.priority} ({item.risk_score}/100)
+                  Current: {item.risk_score}/100
                 </span>
               </div>
             </div>

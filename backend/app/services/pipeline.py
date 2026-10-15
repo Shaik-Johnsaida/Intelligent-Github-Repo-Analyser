@@ -202,13 +202,22 @@ class AnalysisPipeline:
 
         # Fix Priorities
         for item in fix_priorities:
+            evidence_enriched = {
+                **item.get("evidence", {}),
+                "post_remediation_score": item.get("post_remediation_score"),
+                "risk_reduction_potential": item.get("risk_reduction_potential"),
+                "risk_reduction_pct": item.get("risk_reduction_pct"),
+                "remediation_effort": item.get("remediation_effort"),
+                "ranking_rationale": item.get("ranking_rationale"),
+                "confidence": item.get("confidence")
+            }
             db.add(FixPriorityRecord(
                 repo_id=repo.id,
                 rank=item["rank"],
                 target_path=item["target_path"],
                 priority=item["priority"],
                 risk_score=item["risk_score"],
-                evidence=item["evidence"],
+                evidence=evidence_enriched,
                 contributing_signals=item["contributing_signals"],
                 affected_components=item["affected_components"],
                 recommended_investigation=item["recommended_investigation"]

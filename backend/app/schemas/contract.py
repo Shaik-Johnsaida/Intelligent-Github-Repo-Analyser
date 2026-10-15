@@ -32,8 +32,11 @@ class AblationMetric(BaseModel):
     precision: float
     recall: float
     f1_score: float
+    pr_auc: Optional[float] = None
     roc_auc: float
     brier_score: float
+    std_f1: Optional[float] = None
+    fold_details: Optional[list[dict[str, Any]]] = None
 
 class EvaluationResponse(BaseModel):
     repository_id: int
@@ -41,5 +44,8 @@ class EvaluationResponse(BaseModel):
     sample_size: int
     positive_labels: int
     negative_labels: int
+    positive_rate_pct: Optional[float] = None
+    baselines: Optional[list[dict[str, Any]]] = None
     ablation_results: list[AblationMetric]
+    leakage_audit: Optional[dict[str, Any]] = None
     conclusion: str

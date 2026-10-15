@@ -31,7 +31,9 @@ class RiskTimelinePoint(BaseModel):
     commit_hash: Optional[str] = None
     risk_score: float
     risk_delta: float
+    score_type: Optional[str] = "PERIOD_VELOCITY"
     recorded_at: datetime
+    shift_explanation: Optional[str] = None
     contributing_events: list[str]
     root_cause_analysis: list[RootCauseEvent]
 
@@ -39,4 +41,5 @@ class RiskTimelineResponse(BaseModel):
     repository_id: int
     timeline: list[RiskTimelinePoint]
     overall_trend: str # INCREASING, DECREASING, STABLE, VOLATILE
+    trajectory_summary: Optional[str] = None
     significant_shifts: list[dict[str, Any]]
