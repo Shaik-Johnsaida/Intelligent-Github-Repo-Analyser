@@ -90,6 +90,11 @@ class ASTAnalyzer:
     @classmethod
     def analyze_file(cls, filepath: Path, rel_path: str, language: str) -> dict:
         try:
+            from app.config import settings
+            if filepath.is_symlink() or not filepath.is_file():
+                return {"loc": 0, "cyclomatic_complexity": 1, "imports": [], "functions": [], "classes": []}
+            if filepath.stat().st_size > settings.MAX_FILE_SIZE_BYTES:
+                return {"loc": 0, "cyclomatic_complexity": 1, "imports": [], "functions": [], "classes": []}
             with open(filepath, "r", encoding="utf-8", errors="ignore") as f:
                 content = f.read()
         except Exception:

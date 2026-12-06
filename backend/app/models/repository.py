@@ -1,7 +1,12 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from sqlalchemy import Column, Integer, String, Text, DateTime, JSON, Float
 from sqlalchemy.orm import relationship
 from app.database import Base
+
+
+def _utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
 
 class Repository(Base):
     __tablename__ = "repositories"
@@ -16,8 +21,8 @@ class Repository(Base):
     progress_stage = Column(String(100), default="Queued")
     progress_percent = Column(Float, default=0.0)
     error_message = Column(Text, nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
-    analyzed_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=_utc_now)
+    analyzed_at = Column(DateTime(timezone=True), nullable=True)
     stats = Column(JSON, nullable=True) # file_count, commit_count, language_distribution, loc, etc.
 
     commits = relationship("CommitRecord", back_populates="repository", cascade="all, delete-orphan")
@@ -28,3 +33,9 @@ class Repository(Base):
     propagation_graph = relationship("PropagationGraphRecord", back_populates="repository", uselist=False, cascade="all, delete-orphan")
     fix_priorities = relationship("FixPriorityRecord", back_populates="repository", cascade="all, delete-orphan")
     contract_findings = relationship("ContractFindingRecord", back_populates="repository", cascade="all, delete-orphan")
+    snapshots = relationship(
+        "AnalysisSnapshot",
+        back_populates="repository",
+        cascade="all, delete-orphan",
+        order_by="AnalysisSnapshot.created_at.desc(), AnalysisSnapshot.id.desc()",
+    )

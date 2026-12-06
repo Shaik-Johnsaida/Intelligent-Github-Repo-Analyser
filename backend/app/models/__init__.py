@@ -10,6 +10,7 @@ from app.models.findings import (
     FixPriorityRecord,
     ContractFindingRecord,
 )
+from app.models.snapshot import AnalysisSnapshot
 
 __all__ = [
     "Base",
@@ -22,4 +23,5 @@ __all__ = [
     "PropagationGraphRecord",
     "FixPriorityRecord",
     "ContractFindingRecord",
+    "AnalysisSnapshot",
 ]

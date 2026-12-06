@@ -1,8 +1,32 @@
+# Dependencies & virtual environments
 node_modules/
 .venv/
-__pycache__/
-*.pyc
-data/repositories/
+venv/
+env/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Databases & runtime data
+*.db
+*.sqlite
+*.sqlite3
+data/
+
+# Build outputs
 dist/
-.DS_Store
+build/
+
+# Caches & logs
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
 *.log
+.DS_Store
+Thumbs.db

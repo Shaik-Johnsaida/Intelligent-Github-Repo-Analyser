@@ -1,122 +1,108 @@
 import React from 'react';
-import { Fingerprint, Calculator, HelpCircle } from 'lucide-react';
-import { RiskFingerprint, RiskDimension } from '../types';
+import { EvidenceData, RiskDimension, RiskFingerprint } from '../types';
+import { RiskBadge } from '../components/RiskBadge';
+import { EmptyState, ErrorState, PageSkeleton } from '../components/PageStates';
+import { TermPopover } from '../components/TermPopover';
 
 interface RiskFingerprintPageProps {
   fingerprint: RiskFingerprint | null;
-  onViewEvidence: (title: string, category: string, evidence: any) => void;
+  isLoading: boolean;
+  error: string | null;
+  onRetry: () => void;
+  onViewEvidence: (title: string, category: string, evidence: EvidenceData) => void;
 }
 
 export const RiskFingerprintPage: React.FC<RiskFingerprintPageProps> = ({
   fingerprint,
+  isLoading,
+  error,
+  onRetry,
   onViewEvidence
 }) => {
+  if (isLoading) return <PageSkeleton cards={4} />;
+  if (error) return <ErrorState message={error} onRetry={onRetry} />;
   if (!fingerprint) {
     return (
-      <div className="card" style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
-        No risk fingerprint data available. Please select or analyze a repository first.
-      </div>
+      <EmptyState
+        title="No risk fingerprint available"
+        description="Analyze a completed repository to inspect its 7-dimension risk fingerprint."
+      />
     );
   }
 
   const dimensionsList: RiskDimension[] = Object.values(fingerprint.dimensions);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-      {/* Title */}
+    <div className="page-stack">
       <div>
-        <div style={{ fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.8px', color: 'var(--accent-sky)', fontWeight: 600 }}>
-          Feature 2: Multidimensional Risk Profiling
+        <div className="page-eyebrow">Feature 2: Multidimensional Risk Profiling</div>
+        <div className="flex-row" style={{ gap: 'var(--space-3)' }}>
+          <h1 className="page-title">Repository Risk Fingerprint</h1>
+          <TermPopover
+            term="Cyclomatic Complexity"
+            explanation="Counts independent execution paths through a function (branches, loops, conditionals). Higher complexity makes code harder to test and review."
+          />
         </div>
-        <h1 style={{ fontSize: '24px', fontWeight: 700, color: '#f8fafc', marginTop: '2px' }}>
-          Repository Risk Fingerprint
-        </h1>
-        <p style={{ fontSize: '14px', color: 'var(--text-secondary)', marginTop: '4px' }}>
-          Calibrated multi-signal profile combining structural density, defect ratios, technical debt, test coverage, volatility, dependencies, and socio-technical dynamics.
+        <p className="page-subtitle">
+          An overall health score and breakdown across 7 key areas: code complexity, bug fixes, test coverage, dependencies, comments, and team ownership.
         </p>
       </div>
 
-      {/* Overall Score Header */}
-      <div className="card" style={{
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        flexWrap: 'wrap',
-        gap: '16px',
-        borderLeft: '4px solid var(--accent-sky)'
-      }}>
+      <div className="card card-accent-left flex-between">
         <div>
-          <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-secondary)' }}>
+          <div style={{ fontSize: 'var(--text-sm)', fontWeight: 600, color: 'var(--color-text-secondary)' }}>
             SYNTHESIZED OVERALL REPOSITORY RISK (WEIGHTED MULTI-SIGNAL FUSION)
           </div>
-          <div style={{ display: 'flex', alignItems: 'baseline', gap: '10px', marginTop: '4px' }}>
-            <span style={{ fontSize: '32px', fontWeight: 700, color: '#f8fafc' }}>
-              {fingerprint.overall_score}<span style={{ fontSize: '18px', color: 'var(--text-muted)' }}>/100</span>
+          <div className="flex-row" style={{ alignItems: 'baseline', gap: '10px', marginTop: '4px' }}>
+            <span style={{ fontSize: '32px', fontWeight: 700, color: 'var(--color-text-primary)' }}>
+              {fingerprint.overall_score}
+              <span style={{ fontSize: '18px', color: 'var(--color-text-muted)' }}>/100</span>
             </span>
-            <span className={`risk-badge ${fingerprint.overall_level}`}>
-              {fingerprint.overall_level}
-            </span>
-            <span className={`risk-badge ${fingerprint.confidence}`}>
-              CONFIDENCE: {fingerprint.confidence}
-            </span>
+            <RiskBadge level={fingerprint.overall_level} />
+            <RiskBadge level={fingerprint.confidence} label={`CONFIDENCE: ${fingerprint.confidence}`} />
           </div>
-          <p style={{ fontSize: '13px', color: 'var(--text-secondary)', marginTop: '6px' }}>
+          <p style={{ fontSize: 'var(--text-md)', color: 'var(--color-text-secondary)', marginTop: '6px' }}>
             {fingerprint.summary}
           </p>
         </div>
       </div>
 
-      {/* 7 Dimensions Grid with Documented Formulas */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: '18px' }}>
+      <div className="grid-auto-lg">
         {dimensionsList.map((dim) => (
-          <div key={dim.name} className="card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '14px' }}>
-            <div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                <h3 style={{ fontSize: '15px', fontWeight: 600, color: '#f8fafc' }}>
+          <article key={dim.name} className="card flex-col-md" style={{ justifyContent: 'space-between' }}>
+            <div className="flex-col-sm">
+              <div className="flex-between" style={{ alignItems: 'flex-start' }}>
+                <h2 style={{ fontSize: 'var(--text-lg)', fontWeight: 600, color: 'var(--color-text-primary)' }}>
                   {dim.name}
-                </h3>
-                <span className={`risk-badge ${dim.level}`}>
-                  {dim.level} ({dim.score}/100)
-                </span>
+                </h2>
+                <RiskBadge level={dim.level} label={`${dim.level} (${dim.score}/100)`} />
               </div>
 
-              {/* Normalization Formula */}
               {dim.metrics?.formula && (
-                <div style={{
-                  marginTop: '8px',
-                  padding: '6px 10px',
-                  background: '#0d131f',
-                  border: '1px solid var(--border-color)',
-                  borderRadius: '4px',
-                  fontSize: '11px',
-                  color: 'var(--accent-sky)',
-                  fontFamily: 'monospace'
-                }}>
-                  Formula: {dim.metrics.formula}
+                <div className="code-block" style={{ color: 'var(--color-accent-sky)', fontSize: 'var(--text-xs)' }}>
+                  Formula: {String(dim.metrics.formula)}
                 </div>
               )}
 
-              {/* Evidence Points */}
-              <div style={{ marginTop: '12px' }}>
-                <span style={{ fontSize: '11px', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 600 }}>
+              <div>
+                <div className="page-eyebrow" style={{ color: 'var(--color-text-muted)' }}>
                   Primary Evidence
-                </span>
-                <ul style={{ paddingLeft: '16px', fontSize: '12px', color: 'var(--text-primary)', marginTop: '4px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                </div>
+                <ul className="flex-col-sm" style={{ paddingLeft: '16px', fontSize: 'var(--text-sm)', marginTop: '4px' }}>
                   {dim.evidence.map((ev, i) => (
                     <li key={i}>{ev}</li>
                   ))}
                 </ul>
               </div>
 
-              {/* Responsible Source Components */}
               {dim.responsible_components && dim.responsible_components.length > 0 && (
-                <div style={{ marginTop: '10px' }}>
-                  <span style={{ fontSize: '11px', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 600 }}>
+                <div>
+                  <div className="page-eyebrow" style={{ color: 'var(--color-text-muted)' }}>
                     Responsible Source Components
-                  </span>
-                  <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '4px' }}>
+                  </div>
+                  <div className="flex-row" style={{ marginTop: '4px' }}>
                     {dim.responsible_components.slice(0, 3).map((comp, idx) => (
-                      <code key={idx} style={{ fontSize: '11px', padding: '2px 6px', background: '#0d131f', borderRadius: '4px', border: '1px solid var(--border-color)' }}>
+                      <code key={idx} className="inline-code-pill">
                         {comp}
                       </code>
                     ))}
@@ -125,21 +111,23 @@ export const RiskFingerprintPage: React.FC<RiskFingerprintPageProps> = ({
               )}
             </div>
 
-            <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: '10px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+            <div className="flex-between" style={{ borderTop: '1px solid var(--color-border)', paddingTop: '10px' }}>
+              <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-muted)' }}>
                 {dim.contributing_factors.join(', ')}
               </span>
               <button
+                type="button"
                 onClick={() => onViewEvidence(`Risk Dimension: ${dim.name}`, 'Calibrated Metrics & Evidence', dim.metrics)}
-                className="btn btn-secondary"
-                style={{ padding: '3px 8px', fontSize: '11px' }}
+                className="btn btn-secondary btn-xs"
               >
                 View Evidence
               </button>
             </div>
-          </div>
+          </article>
         ))}
       </div>
     </div>
   );
 };
+
+export default RiskFingerprintPage;

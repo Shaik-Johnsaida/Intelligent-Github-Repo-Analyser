@@ -1,5 +1,4 @@
 import math
-from collections import defaultdict
 from app.static_analysis.language_detector import LanguageDetector
 
 class RiskFingerprintEngine:

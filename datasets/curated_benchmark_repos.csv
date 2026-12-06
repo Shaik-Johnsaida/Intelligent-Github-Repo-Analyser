@@ -1,0 +1,5 @@
+group,repo,url,expected_score,expected_level,description
+low-risk,tiangolo/typer,https://github.com/tiangolo/typer,20,LOW,Modern Python CLI framework built on type hints with modular code and tests.
+low-risk,tiangolo/sqlmodel,https://github.com/tiangolo/sqlmodel,20,LOW,SQL databases in Python combining SQLAlchemy and Pydantic with focused modules.
+high-risk,s0md3v/XSStrike,https://github.com/s0md3v/XSStrike,69,HIGH,Security testing suite with dense parsing logic and limited automated test coverage.
+high-risk,soimort/you-get,https://github.com/soimort/you-get,54,HIGH,Multi-extractor CLI downloader with large module surface and high historical churn.

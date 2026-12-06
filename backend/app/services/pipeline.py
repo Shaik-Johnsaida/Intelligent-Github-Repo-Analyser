@@ -1,10 +1,14 @@
-import traceback
-from datetime import datetime
+import logging
+import threading
+import time
+from datetime import datetime, timezone
 from pathlib import Path
+from typing import Optional
 from sqlalchemy.orm import Session
 
+from app.config import settings
+from app.database import SessionLocal
 from app.models.repository import Repository
-from app.models.commit import CommitRecord
 from app.models.contributor import ContributorRecord
 from app.models.findings import (
     RiskFingerprintRecord,
@@ -12,9 +16,13 @@ from app.models.findings import (
     PropagationGraphRecord,
     FixPriorityRecord,
     ContractFindingRecord,
-    ChangeImpactRecord
+    ChangeImpactRecord,
 )
-from app.repository_mining.cloner import RepositoryCloner
+from app.repository_mining.cloner import (
+    RepositoryCloner,
+    SafeAnalysisError,
+    check_deadline,
+)
 from app.repository_mining.git_miner import GitHistoryMiner
 from app.static_analysis.language_detector import LanguageDetector
 from app.static_analysis.ast_analyzer import ASTAnalyzer
@@ -28,42 +36,83 @@ from app.intelligence.risk_propagation import RiskPropagationGraphEngine
 from app.intelligence.fix_priority import FixPriorityEngine
 from app.intelligence.change_impact import ChangeImpactEngine
 from app.intelligence.ablation import AblationStudyEngine
+from app.services.comparison import save_snapshot_and_prune
+
+logger = logging.getLogger(__name__)
+
 
 class AnalysisPipeline:
     """Master orchestrator executing the 7 core repository intelligence features."""
 
-    @classmethod
-    def execute(cls, repo_id: int, db: Session):
-        repo = db.query(Repository).filter(Repository.id == repo_id).first()
-        if not repo:
-            return
+    _runs_lock = threading.Lock()
+    _active_repo_ids: set[int] = set()
+    _queued_runs: dict[int, float] = {}
+    _QUEUE_STALE_SECONDS = 30.0
 
-        def update_progress(stage: str, percent: float):
-            repo.progress_stage = stage
-            repo.progress_percent = percent
-            db.commit()
+    @classmethod
+    def mark_queued(cls, repo_id: int) -> None:
+        with cls._runs_lock:
+            cls._queued_runs[repo_id] = time.monotonic()
+
+    @classmethod
+    def is_running(cls, repo_id: int) -> bool:
+        now = time.monotonic()
+        with cls._runs_lock:
+            if repo_id in cls._active_repo_ids:
+                return True
+            queued_at = cls._queued_runs.get(repo_id)
+            if queued_at is not None:
+                if (now - queued_at) < cls._QUEUE_STALE_SECONDS:
+                    return True
+                cls._queued_runs.pop(repo_id, None)
+            return False
+
+    @classmethod
+    def execute(cls, repo_id: int, db: Optional[Session] = None):
+        with cls._runs_lock:
+            cls._queued_runs.pop(repo_id, None)
+            cls._active_repo_ids.add(repo_id)
+
+        owns_session = db is None
+        session = SessionLocal() if owns_session else db
+        deadline = time.monotonic() + settings.ANALYSIS_TIMEOUT_SECONDS
+        repo: Optional[Repository] = None
 
         try:
+            repo = session.query(Repository).filter(Repository.id == repo_id).first()
+            if not repo:
+                return
+
+            def update_progress(stage: str, percent: float):
+                check_deadline(deadline)
+                repo.progress_stage = stage
+                repo.progress_percent = percent
+                session.commit()
+
             repo.status = "analyzing"
+            repo.error_message = None
             update_progress("Acquiring repository", 10.0)
+
             local_path, owner, name, branch = RepositoryCloner.acquire_repository(
-                repo.url, progress_callback=update_progress
+                repo.url, progress_callback=update_progress, deadline=deadline
             )
             repo.local_path = local_path
             repo.owner = owner
             repo.name = name
             repo.default_branch = branch
-            db.commit()
+            session.commit()
 
             # 1. Static scanning & language detection
             update_progress("Scanning source files and languages", 25.0)
-            lang_data = LanguageDetector.analyze(local_path)
+            lang_data = LanguageDetector.analyze(local_path, deadline=deadline)
             files_list = lang_data.get("files", [])
 
             # 2. AST and structural analysis
             update_progress("Performing AST structural complexity analysis", 40.0)
             ast_data = {}
-            for f in files_list:
+            for idx, f in enumerate(files_list):
+                if idx % 50 == 0:
+                    check_deadline(deadline)
                 rel_p = f["path"]
                 full_p = Path(local_path) / rel_p
                 ast_info = ASTAnalyzer.analyze_file(full_p, rel_p, f["language"])
@@ -77,7 +126,7 @@ class AnalysisPipeline:
             # 4. Git history mining
             update_progress("Mining Git commits, churn, and defect signals", 65.0)
             git_miner = GitHistoryMiner(local_path)
-            git_data = git_miner.mine(progress_callback=update_progress)
+            git_data = git_miner.mine(progress_callback=update_progress, deadline=deadline)
 
             # 5. Ownership analysis
             update_progress("Evaluating contributor ownership and concentration", 75.0)
@@ -85,7 +134,7 @@ class AnalysisPipeline:
                 git_data.get("author_file_mods", {}),
                 git_data.get("author_stats", {}),
                 git_data.get("file_churn", {}),
-                ast_data
+                ast_data,
             )
 
             # 6. Propagation Graph & Blast Radius
@@ -114,14 +163,16 @@ class AnalysisPipeline:
             )
 
             # 9.5 Run reproducible ablation experiment (P1.6)
+            check_deadline(deadline)
             ablation_data = AblationStudyEngine.run_ablation(
                 files_list, ast_data, git_data.get("file_churn", {}), ownership_data, dep_data, test_data
             )
 
             # 10. Persistence
             update_progress("Persisting repository intelligence records", 98.0)
+            commit_sha = RepositoryCloner.get_head_sha(local_path)
             cls._persist_results(
-                db, repo, lang_data, git_data, dep_data, test_data,
+                session, repo, commit_sha, lang_data, git_data, dep_data, test_data,
                 ownership_data, graph_data, contract_data, fingerprint,
                 timeline_data, fix_priorities, ast_data, ablation_data
             )
@@ -129,20 +180,105 @@ class AnalysisPipeline:
             repo.status = "completed"
             repo.progress_stage = "Completed"
             repo.progress_percent = 100.0
-            repo.analyzed_at = datetime.utcnow()
-            db.commit()
+            repo.analyzed_at = datetime.now(timezone.utc)
+            session.commit()
+            logger.info("Analysis completed for repo_id=%s (%s/%s)", repo.id, owner, name)
 
-        except Exception as e:
-            traceback.print_exc()
-            repo.status = "failed"
-            repo.progress_stage = "Failed"
-            repo.error_message = str(e)
-            db.commit()
+        except SafeAnalysisError as exc:
+            logger.warning("Analysis halted for repo_id=%s: %s", repo_id, str(exc))
+            if repo is not None:
+                session.rollback()
+                repo.status = "failed"
+                repo.progress_stage = "Failed"
+                repo.error_message = str(exc)
+                session.commit()
+        except Exception:
+            logger.exception("Analysis pipeline failed for repo_id=%s", repo_id)
+            if repo is not None:
+                session.rollback()
+                repo.status = "failed"
+                repo.progress_stage = "Failed"
+                repo.error_message = "Analysis failed due to an internal processing error. Please try again later."
+                session.commit()
+        finally:
+            with cls._runs_lock:
+                cls._active_repo_ids.discard(repo_id)
+                cls._queued_runs.pop(repo_id, None)
+            if owns_session:
+                session.close()
 
     @classmethod
-    def _persist_results(cls, db, repo, lang_data, git_data, dep_data, test_data, ownership_data, graph_data, contract_data, fingerprint, timeline_data, fix_priorities, ast_data, ablation_data):
-        # Stats summary
+    def _build_file_signals(
+        cls,
+        lang_data: dict,
+        ast_data: dict,
+        git_data: dict,
+        test_data: dict,
+        ownership_data: dict,
+        graph_data: dict,
+        fix_priorities: list[dict],
+    ) -> list[dict]:
+        source_files = lang_data.get("source_files", [])
+        file_churn = git_data.get("file_churn", {})
+        protected_set = set(test_data.get("protected_sources", []))
+        unprotected_sample = set(test_data.get("unprotected_sources_sample", []))
+        critical_modules = set(ownership_data.get("critical_concentrated_modules", []))
+        module_top_share = {
+            m["module_path"]: float(m.get("top_contributor_share", 0.0))
+            for m in ownership_data.get("modules", [])
+        }
+        node_map = {n["path"]: n for n in graph_data.get("nodes", [])}
+        fix_map = {it["target_path"]: float(it.get("risk_score", 0.0)) for it in fix_priorities}
+
+        signals: list[dict] = []
+        for f in source_files:
+            path = f["path"]
+            ast_info = ast_data.get(path, {})
+            churn_info = file_churn.get(path, {})
+            complexity = int(ast_info.get("cyclomatic_complexity", 1))
+            tech_debt = float(ast_info.get("technical_debt_score", 0.0))
+            commits = int(churn_info.get("commits", 0))
+            bug_fixes = int(churn_info.get("defect_fixes", 0))
+            has_test = path in protected_set or (
+                bool(test_data.get("has_tests")) and path not in unprotected_sample and not protected_set
+            )
+            mod_name = Path(path).parent.as_posix()
+            if mod_name == ".":
+                mod_name = "root"
+            top_owner_share = module_top_share.get(mod_name, 0.0)
+            node_info = node_map.get(path, {})
+            intrinsic_risk = float(node_info.get("risk_score", 0.0))
+            dependents = int(node_info.get("direct_dependents_count", 0))
+
+            if path in fix_map:
+                fp_score = fix_map[path]
+            else:
+                is_concentrated = mod_name in critical_modules
+                s_defect = min(30.0, bug_fixes * 10.0)
+                s_debt = min(25.0, (complexity * 1.0) + (tech_debt * 0.2))
+                s_churn = min(20.0, commits * 2.0)
+                s_dep = min(15.0, dependents * 3.0)
+                s_gap = (6.0 if not has_test else 0.0) + (4.0 if is_concentrated else 0.0)
+                fp_score = round(min(100.0, s_defect + s_debt + s_churn + s_dep + s_gap), 1)
+
+            signals.append({
+                "path": path,
+                "fix_priority_score": fp_score,
+                "intrinsic_risk": intrinsic_risk,
+                "complexity": complexity,
+                "commit_count": commits,
+                "bug_fix_count": bug_fixes,
+                "has_test": has_test,
+                "top_owner_share": round(top_owner_share, 1),
+            })
+
+        return signals
+
+    @classmethod
+    def _persist_results(cls, db, repo, commit_sha, lang_data, git_data, dep_data, test_data, ownership_data, graph_data, contract_data, fingerprint, timeline_data, fix_priorities, ast_data, ablation_data):
+        # Stats summary (contributor emails are never stored)
         repo.stats = {
+            "commit_sha": commit_sha,
             "total_files": lang_data.get("total_files", 0),
             "source_files_count": lang_data.get("source_files_count", 0),
             "total_loc": lang_data.get("total_loc", 0),
@@ -157,7 +293,7 @@ class AnalysisPipeline:
             "contract_findings_count": contract_data.get("total_findings", 0),
             "contract_coverage": contract_data.get("coverage", {}),
             "ablation": ablation_data,
-            "ownership": ownership_data
+            "ownership": ownership_data,
         }
 
         # Clear previous findings if re-analyzing
@@ -176,7 +312,7 @@ class AnalysisPipeline:
             overall_level=fingerprint["overall_level"],
             confidence=fingerprint["confidence"],
             dimensions=fingerprint["dimensions"],
-            summary=fingerprint["summary"]
+            summary=fingerprint["summary"],
         ))
 
         # Risk Timeline
@@ -189,7 +325,7 @@ class AnalysisPipeline:
                 risk_delta=pt.get("risk_delta", 0.0),
                 contributing_events=pt.get("contributing_events", []),
                 root_cause_analysis=pt.get("root_cause_analysis", []),
-                recorded_at=pt["recorded_at"]
+                recorded_at=pt["recorded_at"],
             ))
 
         # Propagation Graph
@@ -197,7 +333,7 @@ class AnalysisPipeline:
             repo_id=repo.id,
             nodes=graph_data.get("nodes", []),
             edges=graph_data.get("edges", []),
-            blast_radius_summary=graph_data.get("blast_radius_summary", [])
+            blast_radius_summary=graph_data.get("blast_radius_summary", []),
         ))
 
         # Fix Priorities
@@ -209,7 +345,7 @@ class AnalysisPipeline:
                 "risk_reduction_pct": item.get("risk_reduction_pct"),
                 "remediation_effort": item.get("remediation_effort"),
                 "ranking_rationale": item.get("ranking_rationale"),
-                "confidence": item.get("confidence")
+                "confidence": item.get("confidence"),
             }
             db.add(FixPriorityRecord(
                 repo_id=repo.id,
@@ -220,7 +356,7 @@ class AnalysisPipeline:
                 evidence=evidence_enriched,
                 contributing_signals=item["contributing_signals"],
                 affected_components=item["affected_components"],
-                recommended_investigation=item["recommended_investigation"]
+                recommended_investigation=item["recommended_investigation"],
             ))
 
         # Contract Findings
@@ -232,31 +368,46 @@ class AnalysisPipeline:
                 artifact_b=finding["artifact_b"],
                 conflict=finding["conflict"],
                 evidence=finding["evidence"],
-                severity=finding.get("severity", "MEDIUM")
+                severity=finding.get("severity", "MEDIUM"),
             ))
 
-        # Contributors
+        # Contributors (email intentionally omitted for privacy)
         for c in ownership_data.get("contributors_summary", []):
             db.add(ContributorRecord(
                 repo_id=repo.id,
                 name=c["name"],
-                email=c["email"],
+                email=None,
                 commit_count=c["commit_count"],
                 lines_added=c["lines_added"],
                 lines_deleted=c["lines_deleted"],
                 ownership_percentage=c["commit_percentage"],
-                evidence={"commits": c["commit_count"]}
+                evidence={"commits": c["commit_count"], "contributor_id": c.get("contributor_id")},
             ))
 
-        # Precompute Change Impact for top 5 critical components
-        for item in fix_priorities[:5]:
+        # Precompute Change Impact for prioritized & source components (up to 100 files)
+        precomputed_paths: list[str] = []
+        seen_paths: set[str] = set()
+        for item in fix_priorities:
+            p = item["target_path"]
+            if p not in seen_paths:
+                seen_paths.add(p)
+                precomputed_paths.append(p)
+        for f in lang_data.get("source_files", []):
+            if len(precomputed_paths) >= 100:
+                break
+            p = f["path"]
+            if p not in seen_paths:
+                seen_paths.add(p)
+                precomputed_paths.append(p)
+
+        for target_path in precomputed_paths[:100]:
             pred = ChangeImpactEngine.predict_impact(
-                item["target_path"],
+                target_path,
                 git_data.get("file_churn", {}),
                 git_data.get("co_change_counts", {}),
                 ast_data,
                 test_data,
-                git_data.get("has_sufficient_history", False)
+                git_data.get("has_sufficient_history", False),
             )
             db.add(ChangeImpactRecord(
                 repo_id=repo.id,
@@ -269,7 +420,23 @@ class AnalysisPipeline:
                 estimated_change_scope=pred["estimated_change_scope"],
                 historical_evidence=pred["historical_evidence"],
                 contributing_factors=pred["contributing_factors"],
-                explanation=pred["explanation"]
+                explanation=pred["explanation"],
             ))
+
+        file_signals = cls._build_file_signals(
+            lang_data, ast_data, git_data, test_data, ownership_data, graph_data, fix_priorities
+        )
+        save_snapshot_and_prune(
+            db=db,
+            repo_id=repo.id,
+            commit_sha=commit_sha,
+            fingerprint=fingerprint,
+            file_signals=file_signals,
+            fix_priorities=fix_priorities,
+            contract_data=contract_data,
+            ownership_data=ownership_data,
+            lang_data=lang_data,
+            git_data=git_data,
+        )
 
         db.commit()

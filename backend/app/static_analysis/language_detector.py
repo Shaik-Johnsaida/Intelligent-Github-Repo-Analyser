@@ -1,6 +1,9 @@
 import os
-from pathlib import Path
 from collections import defaultdict
+from pathlib import Path
+from typing import Optional
+from app.config import settings
+from app.repository_mining.cloner import check_deadline
 
 # Extensions considered executable source code
 SOURCE_CODE_EXTENSIONS = {
@@ -45,6 +48,7 @@ IGNORE_FILENAMES = {
     "package-lock.json", "yarn.lock", "pnpm-lock.yaml", "poetry.lock", "cargo.lock"
 }
 
+
 class LanguageDetector:
     """Scans repository files, strictly separating executable source code from documentation and assets."""
 
@@ -54,8 +58,9 @@ class LanguageDetector:
         return ext in SOURCE_CODE_EXTENSIONS
 
     @staticmethod
-    def analyze(repo_path: str) -> dict:
+    def analyze(repo_path: str, deadline: Optional[float] = None) -> dict:
         p = Path(repo_path)
+        root_resolved = p.resolve()
         lang_loc = defaultdict(int)
         lang_files = defaultdict(int)
         file_list = []
@@ -63,15 +68,38 @@ class LanguageDetector:
         non_code_files = []
         total_loc = 0
         source_loc = 0
+        max_files = settings.MAX_FILES_TO_SCAN
+        max_file_bytes = settings.MAX_FILE_SIZE_BYTES
+        truncated = False
 
-        for root, dirs, files in os.walk(repo_path):
-            dirs[:] = [d for d in dirs if d not in IGNORE_DIRS and not d.startswith(".")]
+        for root, dirs, files in os.walk(repo_path, followlinks=False):
+            check_deadline(deadline)
+            dirs[:] = [
+                d for d in dirs
+                if d not in IGNORE_DIRS
+                and not d.startswith(".")
+                and not os.path.islink(os.path.join(root, d))
+            ]
 
             for file in files:
+                if len(file_list) >= max_files:
+                    truncated = True
+                    break
                 if file in IGNORE_FILENAMES:
                     continue
 
                 filepath = Path(root) / file
+                if filepath.is_symlink():
+                    continue
+                try:
+                    resolved = filepath.resolve()
+                    if not resolved.is_relative_to(root_resolved):
+                        continue
+                    if filepath.stat().st_size > max_file_bytes:
+                        continue
+                except OSError:
+                    continue
+
                 rel_path = str(filepath.relative_to(p)).replace("\\", "/")
                 ext = filepath.suffix.lower()
 
@@ -102,6 +130,9 @@ class LanguageDetector:
                     else:
                         non_code_files.append(item)
 
+            if truncated:
+                break
+
         source_percentages = {}
         if source_loc > 0:
             for item in source_files:
@@ -123,5 +154,6 @@ class LanguageDetector:
             "language_files": dict(lang_files),
             "files": file_list,
             "source_files": source_files,
-            "non_code_files": non_code_files
+            "non_code_files": non_code_files,
+            "scan_truncated": truncated,
         }

@@ -1,4 +1,3 @@
-from datetime import datetime
 from typing import Optional, Any
 from pydantic import BaseModel
 
@@ -36,16 +35,6 @@ class GraphEdge(BaseModel):
     weight: float
     evidence: str
 
-class BlastRadiusItem(BaseModel):
-    target_file: str
-    intrinsic_risk_score: float
-    propagation_impact_score: float
-    scope_estimate: str
-    direct_affected: list[str]
-    potentially_affected: list[str]
-    high_risk_dependents: list[str]
-    explanation: str
-
 class PropagationGraphResponse(BaseModel):
     repository_id: int
     nodes: list[GraphNode]
@@ -80,6 +69,15 @@ class ModuleOwnership(BaseModel):
     contributors: dict[str, float]
     evidence: list[str]
 
+class ContributorSummary(BaseModel):
+    name: str
+    contributor_id: Optional[str] = None
+    commit_count: int
+    commit_percentage: float
+    lines_added: int
+    lines_deleted: int
+
+
 class OwnershipResponse(BaseModel):
     repository_id: int
     overall_concentration_score: float
@@ -88,4 +86,4 @@ class OwnershipResponse(BaseModel):
     socio_technical_level: Optional[str] = None
     formula_explanation: Optional[str] = None
     modules: list[ModuleOwnership]
-    contributors_summary: list[dict[str, Any]]
+    contributors_summary: list[ContributorSummary]

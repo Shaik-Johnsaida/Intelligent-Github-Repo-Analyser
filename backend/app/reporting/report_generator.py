@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 
 class ReportGenerator:
     """Generates comprehensive evidence-based repository intelligence reports in Markdown."""
@@ -19,7 +19,7 @@ class ReportGenerator:
         url = repo_data.get("url", "")
         overall_score = fingerprint.get("overall_score", 0.0)
         overall_level = fingerprint.get("overall_level", "LOW")
-        gen_time = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S UTC")
+        gen_time = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
 
         lines = [
             f"# Repository Intelligence Report: {owner}/{name}",

@@ -1,7 +1,6 @@
 import statistics
 from collections import defaultdict
-from datetime import datetime
-from app.static_analysis.language_detector import LanguageDetector
+from datetime import datetime, timezone
 
 class RiskEvolutionEngine:
     """
@@ -27,7 +26,7 @@ class RiskEvolutionEngine:
         monthly_buckets = defaultdict(list)
         for c in chrono_commits:
             try:
-                dt = datetime.fromisoformat(c["datetime"])
+                dt = datetime.fromisoformat(str(c["datetime"]).replace("Z", "+00:00"))
                 period_key = dt.strftime("%Y-%m")
             except Exception:
                 period_key = "Initial"
@@ -54,7 +53,10 @@ class RiskEvolutionEngine:
         for period in selected_periods:
             bucket = monthly_buckets[period]
             last_commit = bucket[-1]
-            dt = datetime.fromisoformat(last_commit["datetime"])
+            try:
+                dt = datetime.fromisoformat(str(last_commit["datetime"]).replace("Z", "+00:00"))
+            except Exception:
+                dt = datetime.now(timezone.utc)
 
             # Calibrated window indicators
             source_churn_in_bucket = sum(
@@ -63,7 +65,10 @@ class RiskEvolutionEngine:
             defect_commits_in_bucket = sum(1 for c in bucket if c.get("is_defect_fix"))
             refactors_in_bucket = sum(1 for c in bucket if c.get("is_refactor"))
             total_bucket_commits = max(len(bucket), 1)
-            authors_in_bucket = set(c.get("author_email", "") for c in bucket)
+            authors_in_bucket = set(
+                c.get("author_hash") or c.get("author_email") or c.get("author_name", "")
+                for c in bucket
+            )
 
             # Normalized bounded signals (P0.2, P1.3):
             # 1. Churn Surge: Sublinear scale (0 - 25 pts)

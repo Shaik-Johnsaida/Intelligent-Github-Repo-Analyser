@@ -1,9 +1,12 @@
 from datetime import datetime
 from typing import Optional, Any
-from pydantic import BaseModel, HttpUrl, Field
+from pydantic import BaseModel, ConfigDict, Field
+
 
 class RepoCreateRequest(BaseModel):
-    url: str = Field(..., description="GitHub repository URL or local repository path")
+    url: str = Field(..., description="Canonical GitHub repository URL (https://github.com/owner/repo)")
+    force: bool = Field(default=False, description="Force re-analysis even if HEAD commit matches the latest snapshot")
+
 
 class RepoSummary(BaseModel):
     id: int
@@ -18,9 +21,14 @@ class RepoSummary(BaseModel):
     created_at: datetime
     analyzed_at: Optional[datetime] = None
     stats: Optional[dict[str, Any]] = None
+    latest_commit_sha: Optional[str] = None
+    snapshot_count: int = 0
+    recent_scores: list[float] = []
+    analysis_outcome: Optional[str] = None
+    outcome_message: Optional[str] = None
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
+
 
 class RepoDetailResponse(RepoSummary):
     overall_risk_score: Optional[float] = None

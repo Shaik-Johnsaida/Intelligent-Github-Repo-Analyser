@@ -1,46 +1,58 @@
 import React from 'react';
-import { Shield } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 
-interface PrivacyPolicyProps {
-  onBack: () => void;
-}
+const CONTACT_EMAIL = (import.meta.env.VITE_CONTACT_EMAIL || '').trim();
 
-export const PrivacyPolicy: React.FC<PrivacyPolicyProps> = ({ onBack }) => {
+export const PrivacyPolicy: React.FC = () => {
+  const navigate = useNavigate();
+
   return (
-    <div style={{ maxWidth: '800px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '24px' }}>
+    <div className="page-stack" style={{ maxWidth: '800px', margin: '0 auto' }}>
       <div>
-        <button onClick={onBack} className="btn btn-secondary" style={{ marginBottom: '16px' }}>
-          &larr; Back to Dashboard
+        <button type="button" onClick={() => navigate('/')} className="btn btn-secondary" style={{ marginBottom: '16px' }}>
+          &larr; Back to Home
         </button>
-        <h1 style={{ fontSize: '26px', fontWeight: 700, color: '#f8fafc' }}>
+        <h1 className="page-title" style={{ fontSize: '26px' }}>
           Privacy Policy
         </h1>
-        <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
-          Last updated: October 2026
+        <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-text-muted)', marginTop: '4px' }}>
+          Last updated: December 2026
         </div>
       </div>
 
-      <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: '16px', lineHeight: 1.6, fontSize: '14px', color: 'var(--text-secondary)' }}>
-        <h2 style={{ fontSize: '16px', fontWeight: 600, color: '#f8fafc' }}>1. Information We Process</h2>
+      <div className="card flex-col-md" style={{ lineHeight: 1.6, fontSize: 'var(--text-base)', color: 'var(--color-text-secondary)' }}>
+        <h2 style={{ fontSize: '16px', fontWeight: 600, color: 'var(--color-text-primary)' }}>1. Information We Process</h2>
         <p>
-          The Intelligent GitHub Repository Analyzer processes public git repositories, source code files, commit metadata, and public developer contribution histories solely to compute repository-level risk scores.
+          The Intelligent GitHub Repository Analyzer accepts only canonical public GitHub URLs (<code>https://github.com/owner/repo</code>). It shallow-clones public repositories (up to 500 recent commits by default) to inspect source code structure, commit history, and documentation contracts. Local filesystem paths are never accepted.
         </p>
 
-        <h2 style={{ fontSize: '16px', fontWeight: 600, color: '#f8fafc' }}>2. Objective Analysis &amp; Non-Judgment Guarantee</h2>
+        <h2 style={{ fontSize: '16px', fontWeight: 600, color: 'var(--color-text-primary)' }}>2. Contributor Privacy &amp; Non-Judgment</h2>
         <p>
-          Our socio-technical and ownership analysis evaluates repository knowledge distribution and redundancy. We do not evaluate personal developer performance, grade individuals, or track personal browsing habits.
+          Ownership and knowledge-concentration views evaluate module bus-factor distribution across the codebase. Contributor email addresses are never returned by ownership or comparison APIs and are never stored in analysis snapshots—only display names and short non-reversible SHA-256 hashes are used.
         </p>
 
-        <h2 style={{ fontSize: '16px', fontWeight: 600, color: '#f8fafc' }}>3. Data Storage &amp; Isolation</h2>
+        <h2 style={{ fontSize: '16px', fontWeight: 600, color: 'var(--color-text-primary)' }}>3. Data Storage, Snapshots &amp; Deletion</h2>
         <p>
-          Cloned repository files and AST representations are stored in local isolated workspaces. We do not execute arbitrary source code or transmit proprietary codebase tokens to third-party public AI providers.
+          Analysis metrics and up to 20 historical snapshots per repository are stored in the configured SQLite or PostgreSQL database, and cloned workspaces are kept inside an isolated server directory with strict size, file-count, symlink, and timeout limits. Stored records follow the server&apos;s retention window (<code>DATA_RETENTION_DAYS</code>, default 30 days), and you can purge any repository&apos;s stored data, snapshots, and cloned folder immediately using the <strong>Delete</strong> button or <code>DELETE /api/repositories/&#123;id&#125;</code>.
         </p>
 
-        <h2 style={{ fontSize: '16px', fontWeight: 600, color: '#f8fafc' }}>4. Contact Information</h2>
+        <h2 style={{ fontSize: '16px', fontWeight: 600, color: 'var(--color-text-primary)' }}>4. Contact</h2>
         <p>
-          If you have inquiries regarding privacy or repository processing, reach us at <a href="mailto:privacy@repo-intel.local" style={{ color: 'var(--accent-sky)' }}>privacy@repo-intel.local</a>.
+          {CONTACT_EMAIL ? (
+            <>
+              Questions regarding privacy or data retention can be directed to{' '}
+              <a href={`mailto:${CONTACT_EMAIL}`} style={{ color: 'var(--color-accent-sky)' }}>
+                {CONTACT_EMAIL}
+              </a>
+              .
+            </>
+          ) : (
+            'For self-hosted deployments, set VITE_CONTACT_EMAIL at build time to publish an administrator contact address here.'
+          )}
         </p>
       </div>
     </div>
   );
 };
+
+export default PrivacyPolicy;

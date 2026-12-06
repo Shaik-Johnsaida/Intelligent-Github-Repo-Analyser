@@ -45,11 +45,22 @@ class APIDetector:
 
     @classmethod
     def scan_repository_endpoints(cls, repo_path: str, files_list: list[dict]) -> list[dict]:
+        from app.config import settings
         root = Path(repo_path)
+        root_resolved = root.resolve()
         all_endpoints = []
         for f in files_list:
             p = root / f["path"]
-            if p.exists() and p.is_file():
-                endpoints = cls.extract_endpoints_from_file(p, f["path"])
-                all_endpoints.extend(endpoints)
+            try:
+                if (
+                    p.exists()
+                    and p.is_file()
+                    and not p.is_symlink()
+                    and p.resolve().is_relative_to(root_resolved)
+                    and p.stat().st_size <= settings.MAX_FILE_SIZE_BYTES
+                ):
+                    endpoints = cls.extract_endpoints_from_file(p, f["path"])
+                    all_endpoints.extend(endpoints)
+            except OSError:
+                continue
         return all_endpoints

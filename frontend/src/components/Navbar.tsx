@@ -1,123 +1,120 @@
 import React from 'react';
-import { Shield, GitBranch, Terminal, Layers, FileDown, RefreshCw } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Shield, GitBranch, FileDown, RefreshCw, Trash2, Sun, Moon, GitCompareArrows } from 'lucide-react';
 import { RepositoryDetail } from '../types';
 
 interface NavbarProps {
-  currentTab: string;
-  setCurrentTab: (tab: string) => void;
   activeRepo: RepositoryDetail | null;
   onRefresh: () => void;
   onDownloadReport: () => void;
+  onDeleteRepo: () => void;
+  isDeleting?: boolean;
+  theme: 'dark' | 'light';
+  onToggleTheme: () => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
-  currentTab,
-  setCurrentTab,
   activeRepo,
   onRefresh,
   onDownloadReport,
+  onDeleteRepo,
+  isDeleting = false,
+  theme,
+  onToggleTheme,
 }) => {
-  return (
-    <header style={{
-      borderBottom: '1px solid var(--border-color)',
-      backgroundColor: '#0d131f',
-      position: 'sticky',
-      top: 0,
-      zIndex: 100,
-    }}>
-      <div style={{
-        maxWidth: '1440px',
-        margin: '0 auto',
-        padding: '12px 24px',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        flexWrap: 'wrap',
-        gap: '12px'
-      }}>
-        {/* Clickable Logo (Strict Rule 30) */}
-        <div
-          onClick={() => setCurrentTab('overview')}
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '10px',
-            cursor: 'pointer',
-            userSelect: 'none'
-          }}
-          title="Return to Overview"
-        >
-          <div style={{
-            background: 'rgba(2, 132, 199, 0.15)',
-            border: '1px solid rgba(2, 132, 199, 0.4)',
-            borderRadius: '6px',
-            padding: '6px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            color: 'var(--accent-sky)'
-          }}>
-            <Shield size={20} />
-          </div>
-          <div>
-            <div style={{ fontSize: '15px', fontWeight: 700, color: '#f8fafc', letterSpacing: '-0.2px' }}>
-              REPO INTEL
-            </div>
-            <div style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>
-              Multi-Signal Evidence Fusion
-            </div>
-          </div>
-        </div>
+  const navigate = useNavigate();
 
-        {/* Current Active Repo Badge */}
+  return (
+    <header className="navbar">
+      <div className="navbar-inner">
+        <button
+          type="button"
+          className="navbar-brand"
+          onClick={() => navigate('/')}
+          aria-label="Return to Home"
+        >
+          <span className="navbar-logo-icon" aria-hidden="true">
+            <Shield size={20} />
+          </span>
+          <span>
+            <span className="navbar-brand-title">REPO INTEL</span>
+            <span className="navbar-brand-subtitle">GitHub Code &amp; Risk Analyzer</span>
+          </span>
+        </button>
+
         {activeRepo && (
-          <div style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            padding: '6px 12px',
-            background: 'var(--bg-card)',
-            border: '1px solid var(--border-color)',
-            borderRadius: '6px',
-            fontSize: '13px'
-          }}>
-            <GitBranch size={14} color="var(--accent-sky)" />
-            <span style={{ fontWeight: 600 }}>{activeRepo.owner}/{activeRepo.name}</span>
-            <span style={{ color: 'var(--text-muted)' }}>({activeRepo.default_branch})</span>
+          <div className="navbar-repo-pill" aria-label="Active repository">
+            <GitBranch size={14} color="var(--color-accent-sky)" aria-hidden="true" />
+            <span className="navbar-repo-name">
+              {activeRepo.owner}/{activeRepo.name}
+            </span>
+            <span className="navbar-repo-branch">({activeRepo.default_branch})</span>
+            {activeRepo.latest_commit_sha && (
+              <code className="inline-code-pill" title={`HEAD ${activeRepo.latest_commit_sha}`}>
+                {activeRepo.latest_commit_sha.slice(0, 7)}
+              </code>
+            )}
             <button
+              type="button"
               onClick={onRefresh}
-              className="btn btn-secondary"
-              style={{ padding: '3px 8px', fontSize: '11px' }}
-              title="Refresh analysis"
+              className="btn btn-secondary btn-xs"
+              aria-label="Refresh repository analysis"
+              title="Refresh data"
             >
-              <RefreshCw size={12} />
+              <RefreshCw size={12} aria-hidden="true" />
             </button>
           </div>
         )}
 
-        {/* Action Controls */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          {activeRepo && activeRepo.status === 'completed' && (
+        <div className="navbar-actions">
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            className="btn btn-secondary btn-sm"
+            aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+            title={theme === 'dark' ? 'Light mode' : 'Dark mode'}
+          >
+            {theme === 'dark' ? <Sun size={14} aria-hidden="true" /> : <Moon size={14} aria-hidden="true" />}
+            <span>{theme === 'dark' ? 'Light' : 'Dark'}</span>
+          </button>
+
+          {activeRepo && activeRepo.snapshot_count >= 2 && (
             <button
-              onClick={onDownloadReport}
-              className="btn btn-outline"
-              title="Export Repository Intelligence Report"
+              type="button"
+              onClick={() => navigate(`/repo/${activeRepo.id}/compare`)}
+              className="btn btn-primary btn-sm"
+              aria-label="Compare snapshots"
             >
-              <FileDown size={14} />
-              <span>Download Report</span>
+              <GitCompareArrows size={14} aria-hidden="true" />
+              <span>Compare</span>
             </button>
           )}
 
-          <a
-            href="http://localhost:8000/docs"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="btn btn-secondary"
-            title="OpenAPI / Swagger Documentation"
-          >
-            <Terminal size={14} />
-            <span>API Docs</span>
-          </a>
+          {activeRepo && activeRepo.status === 'completed' && (
+            <button
+              type="button"
+              onClick={onDownloadReport}
+              className="btn btn-outline btn-sm"
+              aria-label="Download full analysis report"
+            >
+              <FileDown size={14} aria-hidden="true" />
+              <span>Report</span>
+            </button>
+          )}
+
+          {activeRepo && activeRepo.status !== 'analyzing' && (
+            <button
+              type="button"
+              onClick={onDeleteRepo}
+              disabled={isDeleting}
+              className="btn btn-danger btn-sm"
+              aria-label="Delete stored analysis data"
+              title="Delete stored analysis and cloned files"
+            >
+              <Trash2 size={14} aria-hidden="true" />
+              <span>{isDeleting ? 'Deleting...' : 'Delete'}</span>
+            </button>
+          )}
         </div>
       </div>
     </header>

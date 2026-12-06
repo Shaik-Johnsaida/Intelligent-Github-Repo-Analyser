@@ -1,4 +1,3 @@
-from collections import defaultdict
 from pathlib import Path
 from app.static_analysis.language_detector import LanguageDetector
 

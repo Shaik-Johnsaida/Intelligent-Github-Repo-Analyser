@@ -1,3 +1,23 @@
+export type RiskLevel = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+export type ConfidenceLevel = 'HIGH' | 'MEDIUM' | 'LOW' | 'INSUFFICIENT_EVIDENCE';
+export type ChangeScope = 'ISOLATED' | 'LOCAL' | 'MODERATE' | 'EXTENSIVE';
+
+export type EvidenceValue =
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  | EvidenceValue[]
+  | { [key: string]: EvidenceValue };
+
+export type EvidenceData =
+  | Record<string, EvidenceValue>
+  | EvidenceValue[]
+  | RootCauseEvent[]
+  | string
+  | null;
+
 export interface RepositorySummary {
   id: number;
   url: string;
@@ -7,10 +27,16 @@ export interface RepositorySummary {
   status: 'pending' | 'analyzing' | 'completed' | 'failed';
   progress_stage: string;
   progress_percent: number;
-  error_message?: string;
+  error_message?: string | null;
   created_at: string;
-  analyzed_at?: string;
+  analyzed_at?: string | null;
+  latest_commit_sha?: string | null;
+  snapshot_count: number;
+  recent_scores: number[];
+  analysis_outcome?: 'baseline_saved' | 'unchanged_head' | 'comparison_ready' | 'queued' | string | null;
+  outcome_message?: string | null;
   stats?: {
+    commit_sha?: string;
     total_files: number;
     source_files_count?: number;
     total_loc: number;
@@ -28,29 +54,34 @@ export interface RepositorySummary {
 }
 
 export interface RepositoryDetail extends RepositorySummary {
-  overall_risk_score?: number;
-  overall_risk_level?: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+  overall_risk_score?: number | null;
+  overall_risk_level?: RiskLevel | null;
   critical_findings_count: number;
   high_priority_modules_count: number;
   contract_inconsistencies_count: number;
   ownership_risks_count: number;
 }
 
+export interface RiskDimensionMetrics {
+  formula?: string;
+  [key: string]: EvidenceValue;
+}
+
 export interface RiskDimension {
   name: string;
   score: number;
-  level: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+  level: RiskLevel;
   evidence: string[];
   contributing_factors: string[];
   responsible_components: string[];
-  metrics: Record<string, any>;
+  metrics: RiskDimensionMetrics;
 }
 
 export interface RiskFingerprint {
   repository_id: number;
   overall_score: number;
-  overall_level: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
-  confidence: 'HIGH' | 'MEDIUM' | 'LOW' | 'INSUFFICIENT_EVIDENCE';
+  overall_level: RiskLevel;
+  confidence: ConfidenceLevel;
   dimensions: Record<string, RiskDimension>;
   weights?: Record<string, number>;
   summary: string;
@@ -60,12 +91,12 @@ export interface RiskFingerprint {
 export interface ChangeImpactPrediction {
   target_file: string;
   risk_score: number;
-  risk_level: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
-  confidence: 'HIGH' | 'MEDIUM' | 'LOW' | 'INSUFFICIENT_EVIDENCE';
+  risk_level: RiskLevel;
+  confidence: ConfidenceLevel;
   predicted_affected_files: string[];
   predicted_affected_modules: string[];
-  estimated_change_scope: 'ISOLATED' | 'LOCAL' | 'MODERATE' | 'EXTENSIVE';
-  historical_evidence: Record<string, any>;
+  estimated_change_scope: ChangeScope;
+  historical_evidence: Record<string, EvidenceValue>;
   contributing_factors: string[];
   explanation: string;
 }
@@ -74,20 +105,20 @@ export interface RootCauseEvent {
   event_type: string;
   description: string;
   association: string;
-  evidence: Record<string, any>;
+  evidence: Record<string, EvidenceValue>;
 }
 
 export interface RiskTimelinePoint {
   period: string;
-  commit_hash?: string;
+  commit_hash?: string | null;
   risk_score: number;
   risk_delta: number;
   score_type?: string;
   recorded_at: string;
-  shift_explanation?: string;
+  shift_explanation?: string | null;
   contributing_events: string[];
   root_cause_analysis: RootCauseEvent[];
-  metrics?: Record<string, any>;
+  metrics?: Record<string, EvidenceValue>;
 }
 
 export interface RiskTimelineResponse {
@@ -95,37 +126,39 @@ export interface RiskTimelineResponse {
   timeline: RiskTimelinePoint[];
   overall_trend: 'INCREASING' | 'DECREASING' | 'STABLE' | 'VOLATILE';
   trajectory_summary?: string;
-  significant_shifts: any[];
+  significant_shifts: RiskTimelinePoint[];
 }
 
 export interface ModuleOwnership {
   module_path: string;
-  criticality: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
+  criticality: RiskLevel;
   top_contributor: string;
   top_contributor_share: number;
   module_hhi?: number;
-  knowledge_concentration_risk: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
+  knowledge_concentration_risk: RiskLevel;
   contributors: Record<string, number>;
   evidence: string[];
+}
+
+export interface ContributorSummary {
+  name: string;
+  contributor_id?: string | null;
+  commit_count: number;
+  commit_percentage: number;
+  lines_added: number;
+  lines_deleted: number;
 }
 
 export interface OwnershipResponse {
   repository_id: number;
   overall_concentration_score: number;
   socio_technical_risk_score?: number;
-  concentration_level: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
-  socio_technical_level?: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+  concentration_level: RiskLevel;
+  socio_technical_level?: RiskLevel;
   formula_explanation?: string;
   critical_concentrated_modules?: string[];
   modules: ModuleOwnership[];
-  contributors_summary: {
-    name: string;
-    email: string;
-    commit_count: number;
-    commit_percentage: number;
-    lines_added: number;
-    lines_deleted: number;
-  }[];
+  contributors_summary: ContributorSummary[];
 }
 
 export interface GraphNode {
@@ -134,7 +167,7 @@ export interface GraphNode {
   path: string;
   type: string;
   risk_score: number;
-  risk_level: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+  risk_level: RiskLevel;
   complexity: number;
   churn: number;
   direct_dependencies_count: number;
@@ -153,7 +186,7 @@ export interface BlastRadiusSummary {
   target_file: string;
   intrinsic_risk_score: number;
   propagation_impact_score: number;
-  scope_estimate: 'ISOLATED' | 'LOCAL' | 'MODERATE' | 'EXTENSIVE';
+  scope_estimate: ChangeScope;
   direct_affected: string[];
   potentially_affected: string[];
   high_risk_dependents: string[];
@@ -170,7 +203,7 @@ export interface PropagationGraphResponse {
 export interface FixPriorityItem {
   rank: number;
   target_path: string;
-  priority: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
+  priority: RiskLevel;
   risk_score: number;
   post_remediation_score?: number;
   risk_reduction_potential?: number;
@@ -178,7 +211,7 @@ export interface FixPriorityItem {
   remediation_effort?: 'LOW' | 'MEDIUM' | 'HIGH';
   ranking_rationale?: string;
   confidence?: string;
-  evidence: Record<string, any>;
+  evidence: Record<string, EvidenceValue>;
   contributing_signals: Record<string, number>;
   affected_components: string[];
   recommended_investigation: string;
@@ -190,7 +223,7 @@ export interface ContractFinding {
   artifact_a: string;
   artifact_b: string;
   conflict: string;
-  evidence: Record<string, any>;
+  evidence: Record<string, EvidenceValue>;
   severity: 'HIGH' | 'MEDIUM' | 'LOW';
 }
 
@@ -261,4 +294,140 @@ export interface EvaluationResponse {
   ablation_results: AblationMetric[];
   leakage_audit?: LeakageAudit;
   conclusion: string;
+}
+
+export interface SnapshotSummary {
+  id: number;
+  repo_id: number;
+  commit_sha: string;
+  short_sha: string;
+  created_at: string;
+  overall_score: number;
+  overall_level: RiskLevel | string;
+  ownership_concentration: number;
+  totals: {
+    files?: number;
+    source_files?: number;
+    loc?: number;
+    source_loc?: number;
+    commits?: number;
+    contributors?: number;
+  };
+}
+
+export interface RepositoryHistoryResponse {
+  repository_id: number;
+  repository_name: string;
+  owner: string;
+  snapshot_count: number;
+  snapshots: SnapshotSummary[];
+}
+
+export interface DimensionDeltaItem {
+  key: string;
+  name: string;
+  signal_group: 'code_state' | 'history_and_people';
+  before: number;
+  after: number;
+  delta: number;
+  weight: number;
+  weighted_contribution: number;
+}
+
+export interface FileDeltaItem {
+  path: string;
+  risk_before: number;
+  risk_after: number;
+  risk_delta: number;
+  complexity_before: number;
+  complexity_after: number;
+  commits_before: number;
+  commits_after: number;
+  bug_fixes_before: number;
+  bug_fixes_after: number;
+  has_test_before: boolean;
+  has_test_after: boolean;
+  top_owner_share_before: number;
+  top_owner_share_after: number;
+  signal_changes: string[];
+  status: 'modified' | 'added' | 'removed';
+}
+
+export interface FixPriorityDeltaItem {
+  target_path: string;
+  priority_before?: string | null;
+  priority_after?: string | null;
+  risk_before?: number | null;
+  risk_after?: number | null;
+  risk_delta?: number | null;
+  change_type: 'resolved' | 'new' | 'still_open';
+}
+
+export interface FixPriorityChanges {
+  resolved: FixPriorityDeltaItem[];
+  new: FixPriorityDeltaItem[];
+  still_open: FixPriorityDeltaItem[];
+}
+
+export interface ContractFindingSummary {
+  finding_type: string;
+  severity: string;
+  artifact_a: string;
+  artifact_b: string;
+  message: string;
+}
+
+export interface ContractFindingChanges {
+  resolved: ContractFindingSummary[];
+  newly_introduced: ContractFindingSummary[];
+}
+
+export interface GitCommitItem {
+  short_sha: string;
+  subject: string;
+  author_name: string;
+  committed_at?: string | null;
+}
+
+export interface GitRangeSummary {
+  git_available: boolean;
+  from_sha: string;
+  to_sha: string;
+  commit_count: number;
+  authors_count: number;
+  author_names: string[];
+  files_changed_count: number;
+  commits: GitCommitItem[];
+  note?: string | null;
+}
+
+export interface SignalGroupVerdict {
+  group_key: 'code_state' | 'history_and_people';
+  label: string;
+  verdict: string;
+  weighted_delta: number;
+  dimensions: string[];
+  note?: string | null;
+}
+
+export interface ComparisonResponse {
+  repository_id: number;
+  has_comparison: boolean;
+  verdict_threshold: number;
+  verdict: 'Risk increased' | 'Risk decreased' | 'No meaningful change' | 'Insufficient history';
+  overall_before?: number | null;
+  overall_after?: number | null;
+  overall_delta: number;
+  contributions_sum: number;
+  summary: string;
+  from_snapshot?: SnapshotSummary | null;
+  to_snapshot?: SnapshotSummary | null;
+  dimensions: DimensionDeltaItem[];
+  code_state_verdict?: SignalGroupVerdict | null;
+  history_people_verdict?: SignalGroupVerdict | null;
+  top_files_risen: FileDeltaItem[];
+  top_files_fell: FileDeltaItem[];
+  fix_priority_changes?: FixPriorityChanges | null;
+  contract_changes?: ContractFindingChanges | null;
+  git_changes?: GitRangeSummary | null;
 }

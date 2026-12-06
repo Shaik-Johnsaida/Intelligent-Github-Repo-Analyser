@@ -1,0 +1,61 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-repo_intelligence}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-repo_intelligence}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      APP_ENV: ${APP_ENV:-production}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      DATABASE_URL: ${DATABASE_URL:-postgresql://postgres:postgres@db:5432/repo_intelligence}
+      REPOS_STORAGE_DIR: /app/data/repositories
+      CORS_ORIGINS: ${CORS_ORIGINS:-["http://localhost:3000","http://localhost"]}
+      API_KEY: ${API_KEY:-}
+      RATE_LIMIT_ANALYZE: ${RATE_LIMIT_ANALYZE:-10/minute}
+      CLONE_DEPTH: ${CLONE_DEPTH:-500}
+      MAX_COMMITS_TO_ANALYZE: ${MAX_COMMITS_TO_ANALYZE:-500}
+      ANALYSIS_TIMEOUT_SECONDS: ${ANALYSIS_TIMEOUT_SECONDS:-600}
+      MAX_REPO_SIZE_MB: ${MAX_REPO_SIZE_MB:-200}
+      MAX_FILES_TO_SCAN: ${MAX_FILES_TO_SCAN:-5000}
+      MAX_FILE_SIZE_BYTES: ${MAX_FILE_SIZE_BYTES:-524288}
+      DATA_RETENTION_DAYS: ${DATA_RETENTION_DAYS:-30}
+    volumes:
+      - repo_workspaces:/app/data/repositories
+    ports:
+      - "8000:8000"
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/api}
+        VITE_SITE_URL: ${VITE_SITE_URL:-}
+        VITE_CONTACT_EMAIL: ${VITE_CONTACT_EMAIL:-}
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "3000:80"
+
+volumes:
+  postgres_data:
+  repo_workspaces:

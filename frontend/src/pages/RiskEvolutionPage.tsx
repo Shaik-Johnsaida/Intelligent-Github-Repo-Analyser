@@ -1,148 +1,254 @@
-import React from 'react';
-import { TrendingUp, ArrowUpRight, ArrowDownRight, Minus, AlertCircle } from 'lucide-react';
-import { RiskTimelineResponse } from '../types';
+import React, { useState } from 'react';
+import {
+  Area,
+  AreaChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis
+} from 'recharts';
+import { ArrowUpRight, ArrowDownRight, Minus } from 'lucide-react';
+import { EvidenceData, RiskTimelinePoint, RiskTimelineResponse } from '../types';
+import { RiskBadge } from '../components/RiskBadge';
+import { EmptyState, ErrorState, PageSkeleton } from '../components/PageStates';
+import { TermPopover } from '../components/TermPopover';
 
 interface RiskEvolutionPageProps {
   timelineData: RiskTimelineResponse | null;
-  onViewEvidence: (title: string, category: string, evidence: any) => void;
+  isLoading: boolean;
+  error: string | null;
+  onRetry: () => void;
+  onViewEvidence: (title: string, category: string, evidence: EvidenceData) => void;
 }
 
 export const RiskEvolutionPage: React.FC<RiskEvolutionPageProps> = ({
   timelineData,
+  isLoading,
+  error,
+  onRetry,
   onViewEvidence
 }) => {
+  const [selectedPeriod, setSelectedPeriod] = useState<string | null>(null);
+
+  if (isLoading) return <PageSkeleton cards={3} />;
+  if (error) return <ErrorState message={error} onRetry={onRetry} />;
   if (!timelineData || timelineData.timeline.length === 0) {
     return (
-      <div className="card" style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
-        No historical timeline data available for this repository.
-      </div>
+      <EmptyState
+        title="No historical timeline data available"
+        description="Single-commit repositories may have limited historical evolution windows."
+      />
     );
   }
 
+  const chartData = timelineData.timeline.map((pt) => ({
+    period: pt.period,
+    risk_score: pt.risk_score,
+    risk_delta: pt.risk_delta,
+    commit_hash: pt.commit_hash || '',
+  }));
+
+  const inspectedPoint: RiskTimelinePoint | undefined =
+    timelineData.timeline.find((p) => p.period === selectedPeriod) ||
+    timelineData.timeline[timelineData.timeline.length - 1];
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-      {/* Title */}
+    <div className="page-stack">
       <div>
-        <div style={{ fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.8px', color: 'var(--accent-sky)', fontWeight: 600 }}>
-          Feature 3: Longitudinal Repository Mining
+        <div className="page-eyebrow">Feature 3: Longitudinal Repository Mining</div>
+        <div className="flex-row" style={{ gap: 'var(--space-3)' }}>
+          <h1 className="page-title">Risk Evolution Timeline &amp; Root-Cause Analysis</h1>
+          <TermPopover
+            term="Period Velocity"
+            explanation="Period Velocity measures short-term release stress within a calendar month (code churn, bug-fix commits, and single-author concentration), distinct from the overall repository snapshot score."
+          />
         </div>
-        <h1 style={{ fontSize: '24px', fontWeight: 700, color: '#f8fafc', marginTop: '2px' }}>
-          Risk Evolution Timeline &amp; Root-Cause Analysis
-        </h1>
-        <p style={{ fontSize: '14px', color: 'var(--text-secondary)', marginTop: '4px' }}>
-          Tracks repository risk progression across unique calendar windows (YYYY-MM) and correlates shifts with non-causal evidence.
+        <p className="page-subtitle">
+          Track how monthly repository velocity risk rose or fell across past commits, and click any milestone to inspect correlated root causes.
         </p>
       </div>
 
-      {/* Methodological Distinction Box (P0.2) */}
-      <div className="card" style={{ borderLeft: '4px solid var(--accent-sky)', backgroundColor: 'rgba(56, 189, 248, 0.04)' }}>
-        <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--accent-sky)', marginBottom: '4px' }}>
+      <div className="card card-accent-left" style={{ backgroundColor: 'var(--color-accent-soft)' }}>
+        <div style={{ fontSize: 'var(--text-md)', fontWeight: 600, color: 'var(--color-accent-sky)', marginBottom: '4px' }}>
           Methodological Distinction: Overall Snapshot Risk vs. Period Velocity Risk
         </div>
-        <p style={{ fontSize: '13px', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-          The <strong>Overall Repository Risk Score</strong> (Feature 2) represents a comprehensive 7-dimension architectural, socio-technical, and test health evaluation of the repository snapshot. In contrast, the <strong>Period Velocity Risk</strong> below measures short-term release volatility, churn intensity, defect repair pressure, and author concentration <em>strictly within each individual calendar month</em>.
+        <p style={{ fontSize: 'var(--text-md)', color: 'var(--color-text-secondary)' }}>
+          The <strong>Overall Repository Risk Score</strong> (Feature 2) evaluates the current snapshot across 7 dimensions. In contrast, the <strong>Period Velocity Risk</strong> below measures short-term release volatility, churn intensity, defect repair pressure, and author concentration strictly within each calendar month.
         </p>
       </div>
 
-      {/* Trajectory Header */}
-      <div className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px' }}>
-        <div>
-          <span style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600 }}>
-            MATHEMATICALLY DERIVED TRAJECTORY
-          </span>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '4px' }}>
-            <span style={{ fontSize: '20px', fontWeight: 700, color: '#f8fafc' }}>
+      {/* Interactive Recharts Timeline Chart */}
+      <section className="card" aria-label="Risk evolution interactive chart">
+        <div className="flex-between" style={{ marginBottom: 'var(--space-3)' }}>
+          <div>
+            <h2 style={{ fontSize: 'var(--text-lg)', fontWeight: 600 }}>
               {timelineData.overall_trend} TRAJECTORY
-            </span>
+            </h2>
+            <p style={{ fontSize: 'var(--text-sm)', color: 'var(--color-text-secondary)' }}>
+              {timelineData.trajectory_summary} Hover for details or select a period below for root-cause inspection.
+            </p>
           </div>
-          <div style={{ fontSize: '13px', color: 'var(--text-secondary)', marginTop: '4px' }}>
-            {timelineData.trajectory_summary}
-          </div>
+          <span style={{ fontSize: 'var(--text-sm)', color: 'var(--color-text-muted)' }}>
+            {timelineData.significant_shifts.length} significant shift(s)
+          </span>
         </div>
-        <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-          {timelineData.significant_shifts.length} significant risk shifts recorded
-        </div>
-      </div>
 
-      {/* Visual Timeline Milestones */}
+        <div style={{ width: '100%', height: '260px' }}>
+          <ResponsiveContainer width="100%" height="100%">
+            <AreaChart
+              data={chartData}
+              margin={{ top: 10, right: 20, left: 0, bottom: 0 }}
+              onClick={(state) => {
+                const activeLabel = state?.activeLabel;
+                if (typeof activeLabel === 'string') {
+                  setSelectedPeriod(activeLabel);
+                }
+              }}
+            >
+              <defs>
+                <linearGradient id="riskEvoGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="5%" stopColor="#0ea5e9" stopOpacity={0.4} />
+                  <stop offset="95%" stopColor="#0ea5e9" stopOpacity={0.02} />
+                </linearGradient>
+              </defs>
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" />
+              <XAxis dataKey="period" tick={{ fill: 'var(--color-text-secondary)', fontSize: 12 }} />
+              <YAxis domain={[0, 100]} tick={{ fill: 'var(--color-text-secondary)', fontSize: 12 }} />
+              <Tooltip
+                contentStyle={{
+                  backgroundColor: 'var(--color-bg-card-solid)',
+                  border: '1px solid var(--color-border-strong)',
+                  borderRadius: '8px',
+                  color: 'var(--color-text-primary)',
+                }}
+              />
+              <Area
+                type="monotone"
+                dataKey="risk_score"
+                name="Velocity Risk"
+                stroke="#0ea5e9"
+                strokeWidth={2.5}
+                fillOpacity={1}
+                fill="url(#riskEvoGrad)"
+                activeDot={{ r: 6 }}
+              />
+            </AreaChart>
+          </ResponsiveContainer>
+        </div>
+
+        {inspectedPoint && (
+          <div className="card card-subtle card-accent-left" style={{ marginTop: 'var(--space-4)' }}>
+            <div className="flex-between">
+              <div className="flex-row">
+                <strong>Selected Period: {inspectedPoint.period}</strong>
+                {inspectedPoint.commit_hash && (
+                  <code className="inline-code-pill">{inspectedPoint.commit_hash}</code>
+                )}
+                <RiskBadge
+                  level={inspectedPoint.risk_score >= 60 ? 'HIGH' : inspectedPoint.risk_score >= 35 ? 'MEDIUM' : 'LOW'}
+                  label={`Score: ${inspectedPoint.risk_score}/100`}
+                />
+              </div>
+              {inspectedPoint.root_cause_analysis.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onViewEvidence(
+                      `Correlated Events: Milestone ${inspectedPoint.period}`,
+                      'Window Commits & Churn Data',
+                      inspectedPoint.root_cause_analysis
+                    )
+                  }
+                  className="btn btn-outline btn-xs"
+                >
+                  Inspect Root Causes
+                </button>
+              )}
+            </div>
+            {inspectedPoint.shift_explanation && (
+              <p style={{ fontSize: 'var(--text-sm)', color: 'var(--color-text-secondary)', marginTop: '6px' }}>
+                {inspectedPoint.shift_explanation}
+              </p>
+            )}
+          </div>
+        )}
+      </section>
+
       <div className="card">
-        <h3 style={{ fontSize: '15px', fontWeight: 600, color: '#f8fafc', marginBottom: '16px' }}>
-          Chronological Calendar Windows &amp; Velocity Scores
-        </h3>
+        <h2 style={{ fontSize: 'var(--text-lg)', fontWeight: 600, marginBottom: '16px' }}>
+          Chronological Calendar Windows (Click any row to highlight)
+        </h2>
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+        <div className="flex-col-md">
           {timelineData.timeline.map((point, idx) => {
             const isIncrease = point.risk_delta > 0;
             const isDecrease = point.risk_delta < 0;
+            const isSelected = inspectedPoint?.period === point.period;
 
             return (
               <div
                 key={point.period}
-                style={{
-                  display: 'flex',
-                  alignItems: 'flex-start',
-                  gap: '16px',
-                  padding: '16px',
-                  backgroundColor: '#0d131f',
-                  border: '1px solid var(--border-color)',
-                  borderRadius: '6px'
-                }}
+                className={`card card-subtle flex-between ${isSelected ? 'card-accent-left' : ''}`}
+                style={{ alignItems: 'flex-start', cursor: 'pointer' }}
+                onClick={() => setSelectedPeriod(point.period)}
               >
-                {/* Score Pill / Box */}
-                <div style={{ minWidth: '85px', textAlign: 'center' }}>
-                  <div style={{ fontSize: '18px', fontWeight: 700, color: '#f8fafc' }}>
+                <div style={{ minWidth: '88px', textAlign: 'center' }}>
+                  <div style={{ fontSize: 'var(--text-xl)', fontWeight: 700 }}>
                     {point.risk_score}
                   </div>
-                  <div style={{ fontSize: '12px', color: 'var(--accent-sky)', fontWeight: 600 }}>
+                  <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-accent-sky)', fontWeight: 600 }}>
                     {point.period}
                   </div>
                   {idx > 0 && (
-                    <div style={{
-                      fontSize: '11px',
-                      fontWeight: 600,
-                      marginTop: '2px',
-                      color: isIncrease ? 'var(--risk-high)' : isDecrease ? 'var(--risk-low)' : 'var(--text-muted)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center'
-                    }}>
-                      {isIncrease ? <ArrowUpRight size={12} /> : isDecrease ? <ArrowDownRight size={12} /> : <Minus size={12} />}
-                      {point.risk_delta > 0 ? `+${point.risk_delta}` : point.risk_delta}
+                    <div
+                      className="flex-row"
+                      style={{
+                        justifyContent: 'center',
+                        fontSize: 'var(--text-xs)',
+                        fontWeight: 600,
+                        marginTop: '2px',
+                        color: isIncrease
+                          ? 'var(--color-risk-high)'
+                          : isDecrease
+                            ? 'var(--color-risk-low)'
+                            : 'var(--color-text-muted)',
+                      }}
+                    >
+                      {isIncrease ? (
+                        <ArrowUpRight size={12} aria-hidden="true" />
+                      ) : isDecrease ? (
+                        <ArrowDownRight size={12} aria-hidden="true" />
+                      ) : (
+                        <Minus size={12} aria-hidden="true" />
+                      )}
+                      <span>{point.risk_delta > 0 ? `+${point.risk_delta}` : point.risk_delta}</span>
                     </div>
                   )}
                 </div>
 
-                {/* Milestone Details */}
-                <div style={{ flex: 1 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
+                <div style={{ flex: 1, minWidth: '220px' }}>
+                  <div className="flex-row" style={{ marginBottom: '4px' }}>
                     {point.commit_hash && (
-                      <code style={{ fontSize: '11px', padding: '1px 6px', background: '#111827', borderRadius: '4px', border: '1px solid var(--border-color)' }}>
-                        commit {point.commit_hash}
-                      </code>
+                      <code className="inline-code-pill">commit {point.commit_hash}</code>
                     )}
-                    <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+                    <span style={{ fontSize: 'var(--text-sm)', color: 'var(--color-text-muted)' }}>
                       Window ended {new Date(point.recorded_at).toLocaleDateString()}
                     </span>
-                    {point.score_type && (
-                      <span className="risk-badge" style={{ background: '#1e293b', fontSize: '10px', color: 'var(--text-secondary)' }}>
-                        {point.score_type}
-                      </span>
-                    )}
+                    {point.score_type && <RiskBadge level="NEUTRAL" label={point.score_type} />}
                   </div>
 
-                  {/* Explicit Monthly Shift Explanation (P0.2) */}
                   {point.shift_explanation && (
-                    <div style={{ fontSize: '13px', color: 'var(--text-primary)', marginTop: '4px', marginBottom: '8px', lineHeight: 1.4 }}>
+                    <p style={{ fontSize: 'var(--text-md)', marginTop: '4px', marginBottom: '8px' }}>
                       <strong>Signal Analysis:</strong> {point.shift_explanation}
-                    </div>
+                    </p>
                   )}
 
-                  {/* Correlated Root Causes */}
                   {point.root_cause_analysis && point.root_cause_analysis.length > 0 ? (
-                    <div style={{ marginTop: '8px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                    <div className="flex-col-sm" style={{ marginTop: '8px' }}>
                       {point.root_cause_analysis.map((cause, cIdx) => (
-                        <div key={cIdx} style={{ fontSize: '13px', color: 'var(--text-primary)', display: 'flex', alignItems: 'flex-start', gap: '6px' }}>
-                          <span style={{ color: 'var(--accent-sky)', fontWeight: 600, fontSize: '11px', textTransform: 'uppercase' }}>
+                        <div key={cIdx} style={{ fontSize: 'var(--text-md)' }}>
+                          <span style={{ color: 'var(--color-accent-sky)', fontWeight: 600, fontSize: 'var(--text-xs)', textTransform: 'uppercase', marginRight: '6px' }}>
                             [{cause.association}]
                           </span>
                           <span>{cause.description}</span>
@@ -150,22 +256,24 @@ export const RiskEvolutionPage: React.FC<RiskEvolutionPageProps> = ({
                       ))}
                     </div>
                   ) : (
-                    <div style={{ fontSize: '13px', color: 'var(--text-secondary)', marginTop: '4px' }}>
+                    <div style={{ fontSize: 'var(--text-md)', color: 'var(--color-text-secondary)', marginTop: '4px' }}>
                       Routine revision activity with stable complexity metrics.
                     </div>
                   )}
                 </div>
 
-                {/* Evidence Button */}
                 {point.root_cause_analysis && point.root_cause_analysis.length > 0 && (
                   <button
-                    onClick={() => onViewEvidence(
-                      `Correlated Events: Milestone ${point.period}`,
-                      'Window Commits & Churn Data',
-                      point.root_cause_analysis
-                    )}
-                    className="btn btn-secondary"
-                    style={{ padding: '4px 10px', fontSize: '12px' }}
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onViewEvidence(
+                        `Correlated Events: Milestone ${point.period}`,
+                        'Window Commits & Churn Data',
+                        point.root_cause_analysis
+                      );
+                    }}
+                    className="btn btn-secondary btn-sm"
                   >
                     View Evidence
                   </button>
@@ -178,3 +286,5 @@ export const RiskEvolutionPage: React.FC<RiskEvolutionPageProps> = ({
     </div>
   );
 };
+
+export default RiskEvolutionPage;

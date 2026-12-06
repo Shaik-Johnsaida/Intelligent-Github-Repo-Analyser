@@ -1,4 +1,3 @@
-import os
 import re
 from pathlib import Path
 
@@ -38,16 +37,22 @@ class TestAnalyzer:
 
             if is_test:
                 test_files.append(path)
-                # Check framework signatures
+                # Check framework signatures (skip symlinks & oversized files)
+                from app.config import settings
                 full_p = root / path
-                if full_p.exists():
-                    try:
+                try:
+                    if (
+                        full_p.exists()
+                        and not full_p.is_symlink()
+                        and full_p.resolve().is_relative_to(root.resolve())
+                        and full_p.stat().st_size <= settings.MAX_FILE_SIZE_BYTES
+                    ):
                         content = full_p.read_text(encoding="utf-8", errors="ignore")
                         for fw, sigs in TestAnalyzer.FRAMEWORK_SIGNATURES.items():
                             if any(sig in content for sig in sigs):
                                 frameworks_detected.add(fw)
-                    except Exception:
-                        pass
+                except Exception:
+                    pass
             else:
                 if f.get("loc", 0) > 0 and not path.endswith((".md", ".json", ".yaml", ".yml")):
                     source_files.append(path)
@@ -94,5 +99,6 @@ class TestAnalyzer:
             "test_level": test_level,
             "summary": summary,
             "test_files": test_files[:50],
+            "protected_sources": sorted(protected_sources),
             "unprotected_sources_sample": [s for s in source_files if s not in protected_sources][:20]
         }

@@ -13,10 +13,15 @@ class DocAndContractParser:
     @classmethod
     def parse_readme(cls, repo_path: str) -> dict:
         root = Path(repo_path)
+        root_resolved = root.resolve()
+        from app.config import settings
+        max_bytes = settings.MAX_FILE_SIZE_BYTES
         for name in ("README.md", "readme.md", "README.rst", "README"):
             readme_path = root / name
-            if readme_path.exists():
+            if readme_path.exists() and not readme_path.is_symlink():
                 try:
+                    if not readme_path.resolve().is_relative_to(root_resolved) or readme_path.stat().st_size > max_bytes:
+                        continue
                     content = readme_path.read_text(encoding="utf-8", errors="ignore")
                     endpoints = []
                     for method, ep in cls.ENDPOINT_DOC_REGEX.findall(content):
@@ -36,16 +41,25 @@ class DocAndContractParser:
     @classmethod
     def parse_openapi_specs(cls, repo_path: str) -> list[dict]:
         root = Path(repo_path)
+        root_resolved = root.resolve()
+        from app.config import settings
+        max_bytes = settings.MAX_FILE_SIZE_BYTES
         specs = []
-        for p in root.rglob("*"):
-            if p.is_file() and p.name.lower() in ("openapi.json", "swagger.json", "openapi.yaml", "openapi.yml", "swagger.yaml"):
-                if any(x in str(p) for x in (".git", "node_modules", "venv")):
+        for walk_root, dirs, files in os.walk(repo_path, followlinks=False):
+            dirs[:] = [d for d in dirs if d not in (".git", "node_modules", "venv", ".venv") and not os.path.islink(os.path.join(walk_root, d))]
+            for fname in files:
+                if fname.lower() not in ("openapi.json", "swagger.json", "openapi.yaml", "openapi.yml", "swagger.yaml"):
+                    continue
+                p = Path(walk_root) / fname
+                if p.is_symlink():
                     continue
                 try:
+                    if not p.resolve().is_relative_to(root_resolved) or p.stat().st_size > max_bytes:
+                        continue
                     endpoints = []
                     content = p.read_text(encoding="utf-8", errors="ignore")
                     data = yaml.safe_load(content) if p.suffix.lower() in (".yaml", ".yml") else json.loads(content)
-                    paths = data.get("paths", {})
+                    paths = data.get("paths", {}) if isinstance(data, dict) else {}
                     for ep_path, methods in paths.items():
                         if isinstance(methods, dict):
                             for m in methods.keys():

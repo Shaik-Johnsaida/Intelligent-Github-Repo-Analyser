@@ -1,7 +1,11 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from sqlalchemy import Column, Integer, String, Text, Float, JSON, ForeignKey, DateTime
 from sqlalchemy.orm import relationship
 from app.database import Base
+
+
+def _utc_now() -> datetime:
+    return datetime.now(timezone.utc)
 
 class RiskFingerprintRecord(Base):
     __tablename__ = "risk_fingerprints"
@@ -13,7 +17,7 @@ class RiskFingerprintRecord(Base):
     confidence = Column(String(50), default="HIGH") # HIGH, MEDIUM, LOW, INSUFFICIENT_EVIDENCE
     dimensions = Column(JSON, nullable=False) # dictionary containing the 7 dimensions with scores, evidence, files
     summary = Column(Text, nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), default=_utc_now)
 
     repository = relationship("Repository", back_populates="risk_fingerprint")
 
@@ -32,7 +36,7 @@ class ChangeImpactRecord(Base):
     historical_evidence = Column(JSON, nullable=False) # churn, defect frequency, couplings
     contributing_factors = Column(JSON, nullable=False) # list of human-readable factors
     explanation = Column(Text, nullable=False)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), default=_utc_now)
 
     repository = relationship("Repository", back_populates="change_impacts")
 
@@ -59,7 +63,7 @@ class PropagationGraphRecord(Base):
     nodes = Column(JSON, nullable=False) # [{id, name, type, risk_score, risk_level, dependencies, dependents}]
     edges = Column(JSON, nullable=False) # [{source, target, relationship_type, weight, evidence}]
     blast_radius_summary = Column(JSON, nullable=True) # top risk propagation paths
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), default=_utc_now)
 
     repository = relationship("Repository", back_populates="propagation_graph")
 

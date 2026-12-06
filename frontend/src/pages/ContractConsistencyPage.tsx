@@ -1,149 +1,134 @@
 import React from 'react';
-import { FileCheck, AlertCircle, CheckCircle2, ShieldCheck, AlertTriangle } from 'lucide-react';
-import { ContractConsistencyResponse } from '../types';
+import { CheckCircle2 } from 'lucide-react';
+import { ContractConsistencyResponse, EvidenceData } from '../types';
+import { RiskBadge } from '../components/RiskBadge';
+import { EmptyState, ErrorState, PageSkeleton } from '../components/PageStates';
 
 interface ContractConsistencyPageProps {
   contractData: ContractConsistencyResponse | null;
-  onViewEvidence: (title: string, category: string, evidence: any) => void;
+  isLoading: boolean;
+  error: string | null;
+  onRetry: () => void;
+  onViewEvidence: (title: string, category: string, evidence: EvidenceData) => void;
 }
 
 export const ContractConsistencyPage: React.FC<ContractConsistencyPageProps> = ({
   contractData,
+  isLoading,
+  error,
+  onRetry,
   onViewEvidence
 }) => {
+  if (isLoading) return <PageSkeleton cards={2} />;
+  if (error) return <ErrorState message={error} onRetry={onRetry} />;
   if (!contractData) {
     return (
-      <div className="card" style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
-        No contract consistency findings available for this repository.
-      </div>
+      <EmptyState
+        title="No contract consistency findings available"
+        description="Analyze a repository to compare its code routes, documentation, specs, and CI workflows."
+      />
     );
   }
 
   const cov = contractData.coverage;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-      {/* Title */}
+    <div className="page-stack">
       <div>
-        <div style={{ fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.8px', color: 'var(--accent-sky)', fontWeight: 600 }}>
-          Feature 7: Cross-Artifact Verification
-        </div>
-        <h1 style={{ fontSize: '24px', fontWeight: 700, color: '#f8fafc', marginTop: '2px' }}>
-          Repository Contract Consistency Engine &amp; Audit Coverage
-        </h1>
-        <p style={{ fontSize: '14px', color: 'var(--text-secondary)', marginTop: '4px' }}>
-          Validates synchronization across source code, README documentation, OpenAPI definitions, configuration manifests, and CI/CD pipelines.
+        <div className="page-eyebrow">Feature 7: Code, Docs &amp; Config Sync</div>
+        <h1 className="page-title">Contract Consistency Checker</h1>
+        <p className="page-subtitle">
+          Checks that your code, README guides, API endpoints, and CI/CD pipelines all agree with each other.
         </p>
       </div>
 
-      {/* Contract Audit Coverage Banner (P1.7 Fix) */}
       {cov && (
-        <div className="card" style={{ borderLeft: '4px solid var(--accent-sky)', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+        <div className="card card-accent-left flex-col-md">
+          <div className="flex-between">
             <div>
-              <div style={{ fontSize: '11px', textTransform: 'uppercase', color: 'var(--accent-sky)', fontWeight: 600 }}>
-                CONTRACT AUDIT COVERAGE
-              </div>
-              <div style={{ fontSize: '18px', fontWeight: 700, color: '#f8fafc' }}>
+              <div className="page-eyebrow">CONTRACT AUDIT COVERAGE</div>
+              <div style={{ fontSize: 'var(--text-xl)', fontWeight: 700, color: 'var(--color-text-primary)' }}>
                 {cov.assessment} COVERAGE ({cov.contracts_checked} Contracts Verified Across {cov.artifacts_examined_count} Artifacts)
               </div>
             </div>
-            <div style={{ display: 'flex', gap: '8px' }}>
-              <span className="risk-badge LOW">Passed: {cov.checks_passed}</span>
-              <span className={`risk-badge ${cov.checks_failed > 0 ? 'HIGH' : 'LOW'}`}>Failed: {cov.checks_failed}</span>
+            <div className="flex-row">
+              <RiskBadge level="LOW" label={`Passed: ${cov.checks_passed}`} />
+              <RiskBadge level={cov.checks_failed > 0 ? 'HIGH' : 'LOW'} label={`Failed: ${cov.checks_failed}`} />
             </div>
           </div>
 
-          {/* Examined Artifacts List */}
           <div>
-            <span style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600 }}>Artifacts Examined:</span>
-            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '4px' }}>
+            <span style={{ fontSize: 'var(--text-sm)', color: 'var(--color-text-muted)', fontWeight: 600 }}>
+              Artifacts Examined:
+            </span>
+            <div className="flex-row" style={{ marginTop: '4px' }}>
               {cov.artifacts_examined.map((art, idx) => (
-                <code key={idx} style={{ fontSize: '11px', padding: '2px 6px', background: '#0d131f', borderRadius: '4px', border: '1px solid var(--border-color)' }}>
+                <code key={idx} className="inline-code-pill">
                   {art}
                 </code>
               ))}
             </div>
           </div>
 
-          {/* Skipped Checks */}
           {cov.skipped_checks && cov.skipped_checks.length > 0 && (
-            <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+            <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-text-muted)' }}>
               <strong>Skipped Checks:</strong> {cov.skipped_checks.join(' ')}
             </div>
           )}
         </div>
       )}
 
-      {/* Findings List */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+      <div className="flex-col-md">
         {contractData.findings.map((f) => (
-          <div
+          <article
             key={f.id}
-            className="card"
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '12px',
-              borderLeft: f.severity === 'HIGH' ? '4px solid var(--risk-critical)' : '4px solid var(--risk-medium)'
-            }}
+            className={`card flex-col-sm ${f.severity === 'HIGH' ? 'card-danger-left' : 'card-warning-left'}`}
+            style={{ gap: 'var(--space-3)' }}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '10px' }}>
+            <div className="flex-between" style={{ alignItems: 'flex-start' }}>
               <div>
-                <span className={`risk-badge ${f.severity}`} style={{ marginBottom: '6px' }}>
-                  {f.severity} SEVERITY
-                </span>
-                <h3 style={{ fontSize: '15px', fontWeight: 600, color: '#f8fafc', marginTop: '4px' }}>
+                <RiskBadge level={f.severity} label={`${f.severity} SEVERITY`} />
+                <h2 style={{ fontSize: 'var(--text-lg)', fontWeight: 600, color: 'var(--color-text-primary)', marginTop: '6px' }}>
                   {f.finding_type}
-                </h3>
+                </h2>
               </div>
-              <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Contradiction:</span>
-                <code style={{ fontSize: '12px', padding: '2px 6px', background: '#0d131f', borderRadius: '4px', border: '1px solid var(--border-color)' }}>
-                  {f.artifact_a}
-                </code>
-                <span style={{ color: 'var(--text-muted)', fontSize: '12px' }}>&harr;</span>
-                <code style={{ fontSize: '12px', padding: '2px 6px', background: '#0d131f', borderRadius: '4px', border: '1px solid var(--border-color)' }}>
-                  {f.artifact_b}
-                </code>
+              <div className="flex-row">
+                <span style={{ fontSize: 'var(--text-sm)', color: 'var(--color-text-muted)' }}>Contradiction:</span>
+                <code className="inline-code-pill">{f.artifact_a}</code>
+                <span style={{ color: 'var(--color-text-muted)', fontSize: 'var(--text-sm)' }}>&harr;</span>
+                <code className="inline-code-pill">{f.artifact_b}</code>
               </div>
             </div>
 
-            <div style={{
-              padding: '12px 14px',
-              backgroundColor: '#0d131f',
-              borderRadius: '6px',
-              border: '1px solid var(--border-color)',
-              fontSize: '13px',
-              color: 'var(--text-primary)',
-              lineHeight: 1.5
-            }}>
+            <div className="card card-subtle" style={{ padding: '12px 14px', fontSize: 'var(--text-md)' }}>
               {f.conflict}
             </div>
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end', paddingTop: '6px' }}>
+            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
               <button
-                onClick={() => onViewEvidence(
-                  `${f.finding_type}: ${f.artifact_a} vs ${f.artifact_b}`,
-                  'Contract Conflict Evidence',
-                  f.evidence
-                )}
-                className="btn btn-secondary"
-                style={{ padding: '3px 8px', fontSize: '11px' }}
+                type="button"
+                onClick={() =>
+                  onViewEvidence(
+                    `${f.finding_type}: ${f.artifact_a} vs ${f.artifact_b}`,
+                    'Contract Conflict Evidence',
+                    f.evidence
+                  )
+                }
+                className="btn btn-secondary btn-xs"
               >
                 View Conflict Evidence
               </button>
             </div>
-          </div>
+          </article>
         ))}
 
         {contractData.findings.length === 0 && (
-          <div className="card" style={{ textAlign: 'center', padding: '36px', color: 'var(--text-secondary)' }}>
-            <CheckCircle2 size={32} color="var(--risk-low)" style={{ margin: '0 auto 12px' }} />
-            <div style={{ fontSize: '16px', fontWeight: 600, color: '#f8fafc' }}>
+          <div className="card state-card">
+            <CheckCircle2 size={32} color="var(--color-risk-low)" aria-hidden="true" />
+            <div style={{ fontSize: '16px', fontWeight: 600, color: 'var(--color-text-primary)' }}>
               Zero Contract Inconsistencies Detected
             </div>
-            <div style={{ fontSize: '13px', color: 'var(--text-muted)', marginTop: '4px' }}>
+            <div style={{ fontSize: 'var(--text-md)', color: 'var(--color-text-muted)' }}>
               Verified synchronization across all {cov?.artifacts_examined_count ?? 0} audited artifacts ({cov?.checks_passed ?? 0} contracts verified).
             </div>
           </div>
@@ -152,3 +137,5 @@ export const ContractConsistencyPage: React.FC<ContractConsistencyPageProps> = (
     </div>
   );
 };
+
+export default ContractConsistencyPage;

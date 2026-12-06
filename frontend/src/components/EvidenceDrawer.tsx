@@ -1,12 +1,13 @@
-import React from 'react';
-import { X, FileText, GitCommit, User, Database, CheckSquare, Layers } from 'lucide-react';
+import React, { useEffect, useRef } from 'react';
+import { X } from 'lucide-react';
+import { EvidenceData } from '../types';
 
 interface EvidenceDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   title: string;
   category: string;
-  evidence: any;
+  evidence: EvidenceData;
 }
 
 export const EvidenceDrawer: React.FC<EvidenceDrawerProps> = ({
@@ -16,125 +17,119 @@ export const EvidenceDrawer: React.FC<EvidenceDrawerProps> = ({
   category,
   evidence
 }) => {
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+
+    previousFocusRef.current = document.activeElement as HTMLElement | null;
+    closeBtnRef.current?.focus();
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      previousFocusRef.current?.focus();
+    };
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   return (
-    <div style={{
-      position: 'fixed',
-      top: 0,
-      left: 0,
-      right: 0,
-      bottom: 0,
-      backgroundColor: 'rgba(0, 0, 0, 0.7)',
-      backdropFilter: 'blur(3px)',
-      zIndex: 1000,
-      display: 'flex',
-      justifyContent: 'flex-end',
-      animation: 'fadeIn 0.15s ease'
-    }}>
-      <div style={{
-        width: '100%',
-        maxWidth: '560px',
-        backgroundColor: '#0d131f',
-        borderLeft: '1px solid var(--border-color)',
-        height: '100%',
-        display: 'flex',
-        flexDirection: 'column',
-        boxShadow: '-10px 0 30px rgba(0,0,0,0.5)'
-      }}>
-        {/* Header */}
-        <div style={{
-          padding: '20px 24px',
-          borderBottom: '1px solid var(--border-color)',
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center'
-        }}>
+    <div
+      className="drawer-backdrop"
+      role="presentation"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) {
+          onClose();
+        }
+      }}
+    >
+      <div
+        className="drawer-panel"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="evidence-drawer-title"
+      >
+        <div className="drawer-header">
           <div>
-            <div style={{ fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.8px', color: 'var(--accent-sky)', fontWeight: 600 }}>
+            <div className="page-eyebrow">
               Underlying Evidence Trace ({category})
             </div>
-            <h3 style={{ fontSize: '16px', fontWeight: 600, color: '#f8fafc', marginTop: '2px' }}>
+            <h2
+              id="evidence-drawer-title"
+              style={{ fontSize: 'var(--text-xl)', fontWeight: 600, color: 'var(--color-text-primary)', marginTop: '2px' }}
+            >
               {title}
-            </h3>
+            </h2>
           </div>
           <button
+            ref={closeBtnRef}
+            type="button"
             onClick={onClose}
-            className="btn btn-secondary"
-            style={{ padding: '6px', borderRadius: '4px' }}
-            title="Close Drawer"
+            className="btn btn-secondary btn-xs"
+            aria-label="Close evidence drawer"
+            title="Close Drawer (Esc)"
           >
-            <X size={18} />
+            <X size={18} aria-hidden="true" />
           </button>
         </div>
 
-        {/* Content Body */}
-        <div style={{ padding: '24px', overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: '20px' }}>
+        <div className="drawer-body">
           {Array.isArray(evidence) ? (
-            <div className="card" style={{ padding: '16px' }}>
-              <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '12px' }}>
+            <div className="card">
+              <div style={{ fontSize: 'var(--text-sm)', fontWeight: 600, color: 'var(--color-text-secondary)', marginBottom: '12px' }}>
                 Observed Evidence Points
               </div>
-              <ul style={{ paddingLeft: '18px', display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '13px' }}>
+              <ul className="flex-col-sm" style={{ paddingLeft: '18px', fontSize: 'var(--text-md)' }}>
                 {evidence.map((item, idx) => (
-                  <li key={idx} style={{ color: 'var(--text-primary)' }}>
+                  <li key={idx} style={{ color: 'var(--color-text-primary)' }}>
                     {typeof item === 'string' ? item : JSON.stringify(item)}
                   </li>
                 ))}
               </ul>
             </div>
           ) : typeof evidence === 'object' && evidence !== null ? (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            <div className="flex-col-md">
               {Object.entries(evidence).map(([key, value]) => (
-                <div key={key} className="card" style={{ padding: '14px 16px' }}>
-                  <div style={{ fontSize: '11px', textTransform: 'uppercase', color: 'var(--accent-sky)', fontWeight: 600, marginBottom: '6px' }}>
+                <div key={key} className="card">
+                  <div className="page-eyebrow" style={{ marginBottom: '6px' }}>
                     {key.replace(/_/g, ' ')}
                   </div>
-                  <div style={{ fontSize: '13px', color: '#f8fafc' }}>
-                    {typeof value === 'object' ? (
-                      <pre style={{
-                        background: '#090d14',
-                        padding: '10px',
-                        borderRadius: '4px',
-                        overflowX: 'auto',
-                        fontSize: '12px',
-                        border: '1px solid var(--border-color)'
-                      }}>
+                  <div style={{ fontSize: 'var(--text-md)', color: 'var(--color-text-primary)' }}>
+                    {typeof value === 'object' && value !== null ? (
+                      <pre className="code-block">
                         {JSON.stringify(value, null, 2)}
                       </pre>
                     ) : (
-                      String(value)
+                      String(value ?? 'N/A')
                     )}
                   </div>
                 </div>
               ))}
             </div>
           ) : (
-            <div className="card" style={{ padding: '16px' }}>
-              <div style={{ fontSize: '13px' }}>{String(evidence)}</div>
+            <div className="card">
+              <div style={{ fontSize: 'var(--text-md)' }}>{String(evidence ?? 'No evidence available')}</div>
             </div>
           )}
 
-          <div style={{
-            padding: '12px 14px',
-            backgroundColor: 'rgba(2, 132, 199, 0.08)',
-            border: '1px solid rgba(2, 132, 199, 0.25)',
-            borderRadius: '6px',
-            fontSize: '12px',
-            color: 'var(--text-secondary)'
-          }}>
+          <div
+            className="card card-subtle"
+            style={{ borderColor: 'rgba(2, 132, 199, 0.25)', backgroundColor: 'rgba(2, 132, 199, 0.08)', fontSize: 'var(--text-sm)', color: 'var(--color-text-secondary)' }}
+          >
             <strong>Traceability Notice:</strong> All scores and rankings are mathematically synthesized from the verified repository signals listed above. Zero metrics are hallucinated.
           </div>
         </div>
 
-        {/* Footer */}
-        <div style={{
-          padding: '16px 24px',
-          borderTop: '1px solid var(--border-color)',
-          display: 'flex',
-          justifyContent: 'flex-end'
-        }}>
-          <button onClick={onClose} className="btn btn-secondary">
+        <div className="drawer-footer">
+          <button type="button" onClick={onClose} className="btn btn-secondary">
             Close Evidence Trace
           </button>
         </div>
