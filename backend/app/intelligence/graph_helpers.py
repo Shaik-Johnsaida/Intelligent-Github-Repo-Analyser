@@ -2,6 +2,15 @@ import math
 from pathlib import Path
 import networkx as nx
 
+from app.intelligence.graph_edge_helpers import add_dependency_and_cochange_edges
+
+__all__ = [
+    "graph_risk_level",
+    "add_source_nodes",
+    "add_dependency_and_cochange_edges",
+    "compute_blast_radius_entry",
+]
+
 
 def graph_risk_level(score: float) -> str:
     if score >= 75.0:
@@ -36,37 +45,6 @@ def add_source_nodes(G: nx.DiGraph, source_files: list[dict], ast_data: dict, fi
             complexity=complexity,
             churn=commits,
         )
-
-
-def add_dependency_and_cochange_edges(G: nx.DiGraph, ast_data: dict, co_changes: dict) -> None:
-    stem_to_paths: dict[str, list[str]] = {}
-    for target_path in G.nodes:
-        stem_to_paths.setdefault(Path(target_path).stem, []).append(target_path)
-
-    for path, a_info in ast_data.items():
-        if not G.has_node(path):
-            continue
-        for imp in a_info.get("imports", []):
-            imp_stem = imp.split(".")[-1]
-            for target_path in stem_to_paths.get(imp_stem, []):
-                if target_path != path:
-                    G.add_edge(
-                        target_path,
-                        path,
-                        relationship_type="AST_DEPENDENCY",
-                        weight=1.0,
-                        evidence=f"Module '{path}' statically imports '{target_path}'; modifications propagate to '{path}'",
-                    )
-
-    for f1, targets in co_changes.items():
-        if not G.has_node(f1):
-            continue
-        for f2, count in targets.items():
-            if G.has_node(f2) and count >= 2:
-                weight = round(min(3.0, count * 0.3), 1)
-                ev = f"Historically co-modified across {count} commits"
-                G.add_edge(f1, f2, relationship_type="CO_CHANGE", weight=weight, evidence=ev)
-                G.add_edge(f2, f1, relationship_type="CO_CHANGE", weight=weight, evidence=ev)
 
 
 def compute_blast_radius_entry(G: nx.DiGraph, top_node: dict) -> dict | None:

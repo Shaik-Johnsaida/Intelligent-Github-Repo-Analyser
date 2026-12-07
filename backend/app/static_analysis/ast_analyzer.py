@@ -1,33 +1,8 @@
 import ast
 import re
 from pathlib import Path
+from app.static_analysis.ast_python_helpers import regex_python_fallback, walk_python_tree
 from app.static_analysis.complexity import ComplexityCalculator
-
-
-def _walk_python_tree(tree: ast.AST) -> tuple[list[str], list[str], list[str], list[str]]:
-    imports: list[str] = []
-    functions: list[str] = []
-    classes: list[str] = []
-    calls: list[str] = []
-    async_def = getattr(ast, "AsyncFunctionDef", ast.FunctionDef)
-
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            imports.extend(alias.name for alias in node.names)
-        elif isinstance(node, ast.ImportFrom):
-            module = node.module or ""
-            imports.extend(f"{module}.{alias.name}" if module else alias.name for alias in node.names)
-        elif isinstance(node, (ast.FunctionDef, async_def)):
-            functions.append(node.name)
-        elif isinstance(node, ast.ClassDef):
-            classes.append(node.name)
-        elif isinstance(node, ast.Call):
-            if isinstance(node.func, ast.Name):
-                calls.append(node.func.id)
-            elif isinstance(node.func, ast.Attribute):
-                calls.append(node.func.attr)
-
-    return imports, functions, classes, calls
 
 
 class ASTAnalyzer:
@@ -38,11 +13,9 @@ class ASTAnalyzer:
         calls: list[str] = []
         try:
             tree = ast.parse(content, filename=filepath)
-            imports, functions, classes, calls = _walk_python_tree(tree)
+            imports, functions, classes, calls = walk_python_tree(tree)
         except Exception:
-            imports = re.findall(r"^(?:from|import)\s+([\w.]+)", content, re.MULTILINE)
-            functions = re.findall(r"def\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(", content)
-            classes = re.findall(r"class\s+([A-Za-z_][A-Za-z0-9_]*)\s*[:\(]", content)
+            imports, functions, classes = regex_python_fallback(content)
 
         comp = ComplexityCalculator.calculate_file_complexity(content, "Python")
         return {

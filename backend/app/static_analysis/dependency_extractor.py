@@ -1,6 +1,18 @@
-import json
-import re
 from pathlib import Path
+from app.static_analysis.dependency_parsers import (
+    parse_go_mod,
+    parse_package_json,
+    parse_pyproject_toml,
+    parse_requirements_txt,
+)
+
+MANIFEST_PARSERS = (
+    ("requirements.txt", parse_requirements_txt),
+    ("package.json", parse_package_json),
+    ("pyproject.toml", parse_pyproject_toml),
+    ("go.mod", parse_go_mod),
+)
+
 
 class DependencyExtractor:
     """Extracts declared third-party dependencies and manifests from repository."""
@@ -8,63 +20,14 @@ class DependencyExtractor:
     @staticmethod
     def extract_dependencies(repo_path: str) -> dict:
         root = Path(repo_path)
-        dependencies = {}
-        manifests_found = []
+        dependencies: dict[str, str] = {}
+        manifests_found: list[str] = []
 
-        # 1. Python: requirements.txt
-        req_file = root / "requirements.txt"
-        if req_file.exists():
-            manifests_found.append("requirements.txt")
-            try:
-                with open(req_file, "r", encoding="utf-8", errors="ignore") as f:
-                    for line in f:
-                        line = line.strip()
-                        if line and not line.startswith("#"):
-                            pkg = re.split(r"[=><~]", line)[0].strip()
-                            if pkg:
-                                dependencies[pkg] = "requirements.txt"
-            except Exception:
-                pass
-
-        # 2. Node.js: package.json
-        pkg_file = root / "package.json"
-        if pkg_file.exists():
-            manifests_found.append("package.json")
-            try:
-                with open(pkg_file, "r", encoding="utf-8", errors="ignore") as f:
-                    data = json.load(f)
-                    for k in ("dependencies", "devDependencies"):
-                        for pkg, ver in data.get(k, {}).items():
-                            dependencies[pkg] = f"package.json ({k})"
-            except Exception:
-                pass
-
-        # 3. Python: pyproject.toml
-        pyproject_file = root / "pyproject.toml"
-        if pyproject_file.exists():
-            manifests_found.append("pyproject.toml")
-            try:
-                with open(pyproject_file, "r", encoding="utf-8", errors="ignore") as f:
-                    content = f.read()
-                    matches = re.findall(r'["\']([a-zA-Z0-9_\-]+)(?:[><=~^].*?)?["\']', content)
-                    for m in matches[:30]:
-                        if m not in dependencies:
-                            dependencies[m] = "pyproject.toml"
-            except Exception:
-                pass
-
-        # 4. Go: go.mod
-        go_mod = root / "go.mod"
-        if go_mod.exists():
-            manifests_found.append("go.mod")
-            try:
-                with open(go_mod, "r", encoding="utf-8", errors="ignore") as f:
-                    for line in f:
-                        parts = line.strip().split()
-                        if len(parts) >= 2 and not parts[0].startswith("//"):
-                            dependencies[parts[0]] = "go.mod"
-            except Exception:
-                pass
+        for filename, parser in MANIFEST_PARSERS:
+            manifest_path = root / filename
+            if manifest_path.exists():
+                manifests_found.append(filename)
+                parser(manifest_path, dependencies)
 
         total_deps = len(dependencies)
         dep_risk_score = min(100.0, round(total_deps * 1.8, 1))
@@ -73,5 +36,5 @@ class DependencyExtractor:
             "total_dependencies": total_deps,
             "manifests_found": manifests_found,
             "dependencies": dependencies,
-            "dependency_risk_score": dep_risk_score
+            "dependency_risk_score": dep_risk_score,
         }

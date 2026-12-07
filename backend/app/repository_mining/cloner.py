@@ -7,11 +7,8 @@ from pathlib import Path
 from typing import Optional
 from git import Repo
 from app.config import settings
-from app.repository_mining.cloner_ops import (
-    force_remove_tree,
-    measure_repo_footprint,
-    refresh_cached_repo,
-)
+from app.repository_mining.cloner_acquire import execute_shallow_clone, try_refresh_existing
+from app.repository_mining.cloner_ops import force_remove_tree, measure_repo_footprint
 
 logger = logging.getLogger(__name__)
 
@@ -85,7 +82,6 @@ class RepositoryCloner:
     ) -> tuple[str, str, str, str]:
         check_deadline(deadline)
         canonical_url, owner, name = cls.normalize_github_url(url)
-
         storage_root = Path(settings.REPOS_STORAGE_DIR).resolve()
         dest_dir = (storage_root / f"{owner}_{name}").resolve()
         if not dest_dir.is_relative_to(storage_root):
@@ -93,59 +89,21 @@ class RepositoryCloner:
 
         dest_dir_str = str(dest_dir)
         clone_env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
-        remaining = (
-            max(5.0, deadline - time.monotonic())
-            if deadline is not None
-            else float(settings.ANALYSIS_TIMEOUT_SECONDS)
+        remaining = max(5.0, deadline - time.monotonic()) if deadline is not None else float(settings.ANALYSIS_TIMEOUT_SECONDS)
+
+        refreshed = try_refresh_existing(
+            subprocess.run, dest_dir, canonical_url, owner, name, remaining, clone_env,
+            AnalysisTimeoutError, SafeAnalysisError, cls._validate_footprint, check_deadline, deadline, progress_callback,
         )
+        if refreshed is not None:
+            return refreshed
 
-        if dest_dir.exists() and (dest_dir / ".git").exists():
-            if progress_callback:
-                progress_callback("Fetching latest commits from remote", 10.0)
-            try:
-                branch = refresh_cached_repo(subprocess.run, dest_dir, canonical_url, clone_env, remaining)
-                check_deadline(deadline)
-                cls._validate_footprint(dest_dir)
-                return (dest_dir_str, owner, name, branch)
-            except SafeAnalysisError:
-                raise
-            except subprocess.TimeoutExpired:
-                force_remove_tree(dest_dir_str)
-                logger.warning("Git fetch timed out for %s/%s after %.1fs", owner, name, remaining)
-                raise AnalysisTimeoutError(
-                    f"Repository fetch timed out after exceeding the {settings.ANALYSIS_TIMEOUT_SECONDS}s limit."
-                )
-            except Exception as exc:
-                logger.warning("Refresh failed for cached repository %s/%s (%s); re-cloning", owner, name, type(exc).__name__)
-                force_remove_tree(dest_dir_str)
-
-        if dest_dir.exists() and not (dest_dir / ".git").exists():
+        if dest_dir.exists():
             force_remove_tree(dest_dir_str)
-
         if progress_callback:
             progress_callback("Cloning repository", 10.0)
-
         dest_dir.parent.mkdir(parents=True, exist_ok=True)
-        cmd = [
-            "git", "clone", "--depth", str(settings.CLONE_DEPTH), "--single-branch", "--", canonical_url, dest_dir_str,
-        ]
-        try:
-            subprocess.run(cmd, env=clone_env, timeout=remaining, capture_output=True, text=True, check=True)
-            check_deadline(deadline)
-            cls._validate_footprint(dest_dir)
-            repo = Repo(dest_dir_str)
-            branch = repo.active_branch.name if not repo.head.is_detached else "main"
-            return (dest_dir_str, owner, name, branch)
-        except SafeAnalysisError:
-            raise
-        except subprocess.TimeoutExpired:
-            force_remove_tree(dest_dir_str)
-            raise AnalysisTimeoutError(f"Repository clone timed out after exceeding the {settings.ANALYSIS_TIMEOUT_SECONDS}s limit.")
-        except subprocess.CalledProcessError as exc:
-            force_remove_tree(dest_dir_str)
-            logger.error("Git clone failed for %s/%s (exit=%s): %s", owner, name, exc.returncode, (exc.stderr or "").strip())
-            raise SafeAnalysisError("Unable to clone repository. Please verify the URL is a valid, public GitHub repository.")
-        except Exception:
-            force_remove_tree(dest_dir_str)
-            logger.exception("Unexpected clone error for %s/%s", owner, name)
-            raise SafeAnalysisError("Repository acquisition failed unexpectedly.")
+        return execute_shallow_clone(
+            subprocess.run, canonical_url, dest_dir_str, owner, name, remaining, clone_env,
+            AnalysisTimeoutError, SafeAnalysisError, cls._validate_footprint, check_deadline, deadline, logger,
+        )

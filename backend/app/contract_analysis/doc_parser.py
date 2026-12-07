@@ -1,24 +1,8 @@
-import json
-import os
 import re
 from pathlib import Path
 import yaml
 from app.config import settings
-
-
-def _extract_openapi_endpoints(spec_path: Path, root: Path) -> list[dict]:
-    content = spec_path.read_text(encoding="utf-8", errors="ignore")
-    data = yaml.safe_load(content) if spec_path.suffix.lower() in (".yaml", ".yml") else json.loads(content)
-    paths = data.get("paths", {}) if isinstance(data, dict) else {}
-    rel_src = str(spec_path.relative_to(root)).replace("\\", "/")
-    endpoints: list[dict] = []
-    for ep_path, methods in paths.items():
-        if not isinstance(methods, dict):
-            continue
-        for method in methods:
-            if method.upper() in ("GET", "POST", "PUT", "DELETE", "PATCH"):
-                endpoints.append({"method": method.upper(), "path": ep_path, "source": rel_src})
-    return endpoints
+from app.contract_analysis.doc_parser_helpers import scan_openapi_specs
 
 
 class DocAndContractParser:
@@ -54,24 +38,7 @@ class DocAndContractParser:
 
     @classmethod
     def parse_openapi_specs(cls, repo_path: str) -> list[dict]:
-        root = Path(repo_path)
-        root_resolved = root.resolve()
-        max_bytes = settings.MAX_FILE_SIZE_BYTES
-        specs: list[dict] = []
-        for walk_root, dirs, files in os.walk(repo_path, followlinks=False):
-            dirs[:] = [d for d in dirs if d not in (".git", "node_modules", "venv", ".venv") and not os.path.islink(os.path.join(walk_root, d))]
-            for fname in files:
-                if fname.lower() not in cls.SPEC_NAMES:
-                    continue
-                p = Path(walk_root) / fname
-                if p.is_symlink():
-                    continue
-                try:
-                    if p.resolve().is_relative_to(root_resolved) and p.stat().st_size <= max_bytes:
-                        specs.append({"file": str(p.relative_to(root)).replace("\\", "/"), "endpoints": _extract_openapi_endpoints(p, root)})
-                except Exception:
-                    pass
-        return specs
+        return scan_openapi_specs(repo_path, cls.SPEC_NAMES)
 
     @classmethod
     def parse_env_configs(cls, repo_path: str) -> dict:
@@ -90,16 +57,15 @@ class DocAndContractParser:
 
     @classmethod
     def parse_cicd_workflows(cls, repo_path: str) -> list[dict]:
-        root = Path(repo_path)
-        wf_dir = root / ".github" / "workflows"
-        workflows: list[dict] = []
+        wf_dir = Path(repo_path) / ".github" / "workflows"
         if not wf_dir.exists():
-            return workflows
+            return []
+        workflows: list[dict] = []
         for p in wf_dir.glob("*.y*ml"):
             try:
                 content = p.read_text(encoding="utf-8", errors="ignore")
                 workflows.append({
-                    "file": str(p.relative_to(root)).replace("\\", "/"),
+                    "file": str(p.relative_to(Path(repo_path))).replace("\\", "/"),
                     "raw": content,
                     "parsed": yaml.safe_load(content),
                 })

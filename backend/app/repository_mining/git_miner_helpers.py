@@ -30,25 +30,19 @@ def parse_numstat_lines(
     file_churn: dict,
     author_file_mods: dict,
 ) -> tuple[int, int, list[str]]:
-    """Parses git log --numstat lines for a single commit and updates file churn stats."""
+    """Parses git log --numstat lines and updates file churn stats."""
     commit_insertions = 0
     commit_deletions = 0
     changed_files: list[str] = []
     seen_files: set[str] = set()
 
     for line in numstat_body.splitlines():
-        if not line:
-            continue
         cols = line.split("\t", 2)
-        if len(cols) != 3:
+        if len(cols) != 3 or not cols[2].strip():
             continue
-        added_str, deleted_str, path = cols
-        clean_path = path.strip().replace("\\", "/")
-        if not clean_path:
-            continue
-
-        added = int(added_str) if added_str.isdigit() else 0
-        deleted = int(deleted_str) if deleted_str.isdigit() else 0
+        added = int(cols[0]) if cols[0].isdigit() else 0
+        deleted = int(cols[1]) if cols[1].isdigit() else 0
+        clean_path = cols[2].strip().replace("\\", "/")
         commit_insertions += added
         commit_deletions += deleted
 
@@ -56,8 +50,7 @@ def parse_numstat_lines(
             seen_files.add(clean_path)
             changed_files.append(clean_path)
             file_churn[clean_path]["commits"] += 1
-            if is_defect_fix:
-                file_churn[clean_path]["defect_fixes"] += 1
+            file_churn[clean_path]["defect_fixes"] += int(bool(is_defect_fix))
             author_file_mods[author_hash][clean_path] += 1
 
         file_churn[clean_path]["added"] += added

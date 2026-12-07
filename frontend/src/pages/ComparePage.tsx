@@ -46,6 +46,17 @@ export const ComparePage: React.FC<ComparePageProps> = ({ repoUrl, onForceReanal
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const applyComparisonPayload = useCallback(
+    (hist: { snapshots: SnapshotSummary[] }, comp: ComparisonResponse, selectedFrom?: number, selectedTo?: number) => {
+      setSnapshots(hist.snapshots);
+      setComparison(comp);
+      setError(null);
+      if (comp.from_snapshot && selectedFrom === undefined) setFromId(comp.from_snapshot.id);
+      if (comp.to_snapshot && selectedTo === undefined) setToId(comp.to_snapshot.id);
+    },
+    []
+  );
+
   const loadComparison = useCallback(async (selectedFrom?: number, selectedTo?: number) => {
     if (!Number.isInteger(repoId) || repoId <= 0) return;
     setIsLoading(true);
@@ -55,43 +66,31 @@ export const ComparePage: React.FC<ComparePageProps> = ({ repoUrl, onForceReanal
         api.getRepositoryHistory(repoId),
         api.compareSnapshots(repoId, selectedFrom, selectedTo),
       ]);
-      setSnapshots(hist.snapshots);
-      setComparison(comp);
-      if (comp.from_snapshot && selectedFrom === undefined) setFromId(comp.from_snapshot.id);
-      if (comp.to_snapshot && selectedTo === undefined) setToId(comp.to_snapshot.id);
+      applyComparisonPayload(hist, comp, selectedFrom, selectedTo);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Unable to load snapshot comparison.');
     } finally {
       setIsLoading(false);
     }
-  }, [repoId]);
+  }, [applyComparisonPayload, repoId]);
 
   useEffect(() => {
     if (!Number.isInteger(repoId) || repoId <= 0) return;
     let cancelled = false;
     Promise.all([api.getRepositoryHistory(repoId), api.compareSnapshots(repoId)])
       .then(([hist, comp]) => {
-        if (cancelled) return;
-        setSnapshots(hist.snapshots);
-        setComparison(comp);
-        setError(null);
-        if (comp.from_snapshot) setFromId(comp.from_snapshot.id);
-        if (comp.to_snapshot) setToId(comp.to_snapshot.id);
+        if (!cancelled) applyComparisonPayload(hist, comp);
       })
       .catch((err: unknown) => {
-        if (!cancelled) {
-          setError(err instanceof Error ? err.message : 'Unable to load snapshot comparison.');
-        }
+        if (!cancelled) setError(err instanceof Error ? err.message : 'Unable to load snapshot comparison.');
       })
       .finally(() => {
-        if (!cancelled) {
-          setIsLoading(false);
-        }
+        if (!cancelled) setIsLoading(false);
       });
     return () => {
       cancelled = true;
     };
-  }, [repoId]);
+  }, [applyComparisonPayload, repoId]);
 
   const handleSelectSnapshotPair = (nextFrom?: number, nextTo?: number) => {
     setFromId(nextFrom);

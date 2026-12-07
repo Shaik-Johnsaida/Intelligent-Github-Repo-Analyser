@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { ToastMessage } from '../components/Toast';
 import { api } from '../services/api';
@@ -14,10 +14,8 @@ import {
   RiskFingerprint,
   RiskTimelineResponse,
 } from '../types';
-
-function getErrorMessage(err: unknown, fallback: string): string {
-  return err instanceof Error && err.message ? err.message : fallback;
-}
+import { getErrorMessage, useAnalysisLoader } from './useAnalysisLoader';
+import { useRepoActions } from './useRepoActions';
 
 export function useRepoWorkspace() {
   const navigate = useNavigate();
@@ -61,125 +59,44 @@ export function useRepoWorkspace() {
     evidence: EvidenceData;
   }>({ isOpen: false, title: '', category: '', evidence: null });
 
-  const pollTimerRef = useRef<number | null>(null);
-
-  const clearPollTimer = useCallback(() => {
-    if (pollTimerRef.current !== null) {
-      window.clearInterval(pollTimerRef.current);
-      pollTimerRef.current = null;
-    }
-  }, []);
-
-  useEffect(() => () => clearPollTimer(), [clearPollTimer]);
-
   const addToast = useCallback((type: 'success' | 'error' | 'info', text: string) => {
     const id = Math.random().toString(36).substring(2, 9);
     setToasts((prev) => [...prev, { id, type, text }]);
     window.setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), 4500);
   }, []);
 
-  const clearFeatureState = useCallback(() => {
-    setFingerprint(null);
-    setPredictions([]);
-    setTimelineData(null);
-    setOwnershipData(null);
-    setGraphData(null);
-    setFixPriorities([]);
-    setContractData(null);
-    setEvalData(null);
-  }, []);
+  const { clearPollTimer, clearFeatureState, loadFeatures, startPolling, loadRepoAndFeatures } = useAnalysisLoader({
+    navigate,
+    addToast,
+    setActiveRepo,
+    setIsSubmitting,
+    setIsRepoLoading,
+    setIsFeaturesLoading,
+    setRepoError,
+    setFeaturesError,
+    setOutcomeBanner,
+    setFingerprint,
+    setPredictions,
+    setTimelineData,
+    setOwnershipData,
+    setGraphData,
+    setFixPriorities,
+    setContractData,
+    setEvalData,
+  });
 
-  const loadFeatures = useCallback(async (repoId: number) => {
-    setIsFeaturesLoading(true);
-    setFeaturesError(null);
-    try {
-      const [fpRes, predRes, timeRes, ownRes, graphRes, fixRes, conRes, evalRes] = await Promise.all([
-        api.getRiskFingerprint(repoId).catch(() => null),
-        api.getChangeImpactPredictions(repoId).catch(() => []),
-        api.getRiskTimeline(repoId).catch(() => null),
-        api.getOwnershipRisk(repoId).catch(() => null),
-        api.getRiskGraph(repoId).catch(() => null),
-        api.getFixPriority(repoId).catch(() => ({ repository_id: repoId, items: [] })),
-        api.getContractConsistency(repoId).catch(() => null),
-        api.getEvaluation(repoId).catch(() => null),
-      ]);
-      setFingerprint(fpRes);
-      setPredictions(predRes);
-      setTimelineData(timeRes);
-      setOwnershipData(ownRes);
-      setGraphData(graphRes);
-      setFixPriorities(fixRes.items);
-      setContractData(conRes);
-      setEvalData(evalRes);
-    } catch (err: unknown) {
-      const msg = getErrorMessage(err, 'Error loading repository intelligence features');
-      setFeaturesError(msg);
-      addToast('error', msg);
-    } finally {
-      setIsFeaturesLoading(false);
-    }
-  }, [addToast]);
-
-  const startPolling = useCallback(
-    (repoId: number, repoName: string, previousSnapshotCount: number) => {
-      clearPollTimer();
-      pollTimerRef.current = window.setInterval(async () => {
-        try {
-          const updated = await api.getRepository(repoId);
-          setActiveRepo(updated);
-          if (updated.status === 'completed') {
-            clearPollTimer();
-            setIsSubmitting(false);
-            setOutcomeBanner({
-              outcome: updated.analysis_outcome ?? null,
-              message: updated.outcome_message ?? null,
-            });
-            addToast('success', `Analysis completed for ${updated.name || repoName}`);
-            await loadFeatures(updated.id);
-            if (previousSnapshotCount >= 1 && updated.snapshot_count >= 2) {
-              navigate(`/repo/${updated.id}/compare`);
-            }
-          } else if (updated.status === 'failed') {
-            clearPollTimer();
-            setIsSubmitting(false);
-            addToast('error', updated.error_message || 'Analysis failed.');
-          }
-        } catch (err: unknown) {
-          clearPollTimer();
-          setIsSubmitting(false);
-          setRepoError(getErrorMessage(err, 'Lost connection while polling analysis status.'));
-        }
-      }, 1200);
-    },
-    [addToast, clearPollTimer, loadFeatures, navigate]
-  );
-
-  const loadRepoAndFeatures = useCallback(
-    async (repoId: number) => {
-      setIsRepoLoading(true);
-      setRepoError(null);
-      try {
-        const repoRes = await api.getRepository(repoId);
-        setActiveRepo(repoRes);
-        if (repoRes.status === 'completed') {
-          await loadFeatures(repoRes.id);
-        } else {
-          clearFeatureState();
-          if (repoRes.status === 'pending' || repoRes.status === 'analyzing') {
-            setIsSubmitting(true);
-            startPolling(repoRes.id, repoRes.name, repoRes.snapshot_count);
-          }
-        }
-      } catch (err: unknown) {
-        const msg = getErrorMessage(err, 'Failed to load repository details');
-        setRepoError(msg);
-        addToast('error', msg);
-      } finally {
-        setIsRepoLoading(false);
-      }
-    },
-    [addToast, clearFeatureState, loadFeatures, startPolling]
-  );
+  const { handlePredictFile, handleDownloadReport, handleDeleteRepo } = useRepoActions({
+    activeRepo,
+    navigate,
+    addToast,
+    clearPollTimer,
+    clearFeatureState,
+    setActiveRepo,
+    setPredictions,
+    setIsSubmitting,
+    setIsDeleting,
+    setOutcomeBanner,
+  });
 
   const handleAnalyze = async (url: string, force = false) => {
     const onHomePage = location.pathname === '/';
@@ -219,49 +136,6 @@ export function useRepoWorkspace() {
       const msg = getErrorMessage(err, 'Failed to initialize analysis');
       setRepoError(msg);
       addToast('error', msg);
-    }
-  };
-
-  const handlePredictFile = async (targetFile: string) => {
-    if (!activeRepo) return;
-    setIsSubmitting(true);
-    try {
-      const pred = await api.predictChangeImpact(activeRepo.id, targetFile);
-      setPredictions((prev) => [pred, ...prev.filter((p) => p.target_file !== pred.target_file)]);
-      addToast('success', `Change impact predicted for ${pred.target_file}`);
-    } catch (err: unknown) {
-      addToast('error', getErrorMessage(err, 'Failed to predict change impact'));
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  const handleDownloadReport = () => {
-    if (!activeRepo) return;
-    window.open(api.getReportDownloadUrl(activeRepo.id), '_blank', 'noopener,noreferrer');
-    addToast('success', 'Repository Intelligence Report downloaded');
-  };
-
-  const handleDeleteRepo = async () => {
-    if (!activeRepo) return;
-    const confirmed = window.confirm(
-      `Delete stored analysis data, snapshots, and cloned repository folder for ${activeRepo.owner}/${activeRepo.name}?`
-    );
-    if (!confirmed) return;
-
-    setIsDeleting(true);
-    try {
-      await api.deleteRepository(activeRepo.id);
-      clearPollTimer();
-      setActiveRepo(null);
-      clearFeatureState();
-      setOutcomeBanner({ outcome: null, message: null });
-      addToast('success', `Deleted stored data for ${activeRepo.owner}/${activeRepo.name}`);
-      navigate('/');
-    } catch (err: unknown) {
-      addToast('error', getErrorMessage(err, 'Failed to delete repository analysis'));
-    } finally {
-      setIsDeleting(false);
     }
   };
 
