@@ -51,7 +51,7 @@ def score_component_fix_priority(
     s_gap = (6.0 if is_unprotected else 0.0) + (4.0 if is_concentrated else 0.0)
     composite_score = round(min(100.0, s_defect + s_debt + s_churn + s_dep + s_gap), 1)
 
-    if composite_score < 15.0 and commits == 0 and complexity <= 2:
+    if composite_score < 30.0 and not is_unprotected and complexity <= 15:
         return None
 
     effort = estimate_remediation_effort(loc, complexity)

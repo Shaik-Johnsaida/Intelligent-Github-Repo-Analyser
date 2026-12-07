@@ -46,8 +46,8 @@ export const FixPriorityPage: React.FC<FixPriorityPageProps> = ({
   if (!items || items.length === 0) {
     return (
       <EmptyState
-        title="No fix priority items available"
-        description="Analyze a repository to generate a prioritized refactoring and remediation queue."
+        title="No actionable fix priority items"
+        description="All analyzed components are below the risk threshold with no active complexity or test coverage gaps."
       />
     );
   }

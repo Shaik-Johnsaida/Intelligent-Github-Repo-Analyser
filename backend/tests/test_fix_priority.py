@@ -30,3 +30,33 @@ def test_fix_priority_ranking_filters_trivial_and_scores_critical():
     assert top["risk_reduction_potential"] > 0
     assert top["post_remediation_score"] < top["risk_score"]
     assert "regression tests" in top["recommended_investigation"]
+
+
+def test_fix_priority_excludes_low_risk_tested_files_even_with_commits():
+    files = [
+        {"path": "app/healthy.py", "loc": 60, "is_source_code": True},
+        {"path": "app/untested_small.py", "loc": 35, "is_source_code": True},
+        {"path": "app/complex_low_churn.py", "loc": 80, "is_source_code": True},
+    ]
+    ast_data = {
+        "app/healthy.py": {"cyclomatic_complexity": 8, "technical_debt_score": 15, "loc": 60},
+        "app/untested_small.py": {"cyclomatic_complexity": 4, "technical_debt_score": 10, "loc": 35},
+        "app/complex_low_churn.py": {"cyclomatic_complexity": 17, "technical_debt_score": 25, "loc": 80},
+    }
+    file_churn = {
+        "app/healthy.py": {"commits": 5, "added": 40, "deleted": 10, "defect_fixes": 0},
+        "app/untested_small.py": {"commits": 1, "added": 10, "deleted": 0, "defect_fixes": 0},
+        "app/complex_low_churn.py": {"commits": 1, "added": 20, "deleted": 0, "defect_fixes": 0},
+    }
+    ranked = FixPriorityEngine.prioritize(
+        files,
+        ast_data,
+        file_churn,
+        {"unprotected_sources_sample": ["app/untested_small.py"]},
+        {"critical_concentrated_modules": []},
+        {"nodes": []},
+    )
+    paths = [item["target_path"] for item in ranked]
+    assert "app/healthy.py" not in paths
+    assert "app/untested_small.py" in paths
+    assert "app/complex_low_churn.py" in paths
