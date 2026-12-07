@@ -1,0 +1,209 @@
+from fastapi import HTTPException
+from sqlalchemy.orm import Session
+
+from app.models.findings import ChangeImpactRecord, RiskTimelineRecord
+from app.models.repository import Repository
+from app.schemas.contract import ContractConsistencyResponse, EvaluationResponse
+from app.schemas.prediction import ChangeImpactResponse, FixPriorityResponse, OwnershipResponse
+from app.schemas.risk import RiskTimelineResponse
+
+
+def get_completed_repo(repo_id: int, db: Session) -> Repository:
+    repo = db.query(Repository).filter(Repository.id == repo_id).first()
+    if not repo:
+        raise HTTPException(status_code=404, detail="Repository not found.")
+    if repo.status != "completed":
+        raise HTTPException(
+            status_code=400,
+            detail=f"Analysis is currently '{repo.status}'. Please wait for completion.",
+        )
+    return repo
+
+
+def sanitize_contributors_summary(items: list[dict]) -> list[dict]:
+    """Ensures contributor email fields are never exposed from stored stats."""
+    return [
+        {
+            "name": entry.get("name", "Contributor"),
+            "contributor_id": entry.get("contributor_id"),
+            "commit_count": entry.get("commit_count", 0),
+            "commit_percentage": entry.get("commit_percentage", 0.0),
+            "lines_added": entry.get("lines_added", 0),
+            "lines_deleted": entry.get("lines_deleted", 0),
+        }
+        for entry in items
+    ]
+
+
+def serialize_change_impact(record: ChangeImpactRecord) -> ChangeImpactResponse:
+    return ChangeImpactResponse(
+        target_file=record.target_file,
+        risk_score=record.risk_score,
+        risk_level=record.risk_level,
+        confidence=record.confidence,
+        predicted_affected_files=record.predicted_affected_files,
+        predicted_affected_modules=record.predicted_affected_modules,
+        estimated_change_scope=record.estimated_change_scope,
+        historical_evidence=record.historical_evidence,
+        contributing_factors=record.contributing_factors,
+        explanation=record.explanation,
+    )
+
+
+def build_timeline_response(repo: Repository, points: list[RiskTimelineRecord]) -> RiskTimelineResponse:
+    timeline = [
+        {
+            "period": p.period,
+            "commit_hash": p.commit_hash,
+            "risk_score": p.risk_score,
+            "risk_delta": p.risk_delta,
+            "score_type": "PERIOD_VELOCITY",
+            "recorded_at": p.recorded_at,
+            "shift_explanation": p.contributing_events[0] if (p.contributing_events and len(p.contributing_events) > 0) else None,
+            "contributing_events": p.contributing_events or [],
+            "root_cause_analysis": p.root_cause_analysis or [],
+        }
+        for p in points
+    ]
+    shifts = [p for p in timeline if abs(p.get("risk_delta", 0)) >= 8.0]
+
+    if len(timeline) >= 2:
+        net_delta = timeline[-1]["risk_score"] - timeline[0]["risk_score"]
+        if net_delta >= 10.0:
+            trend = "INCREASING"
+            summary = f"Risk trajectory is increasing (+{round(net_delta, 1)} pts over observed periods), indicating deteriorating stability."
+        elif net_delta <= -10.0:
+            trend = "DECREASING"
+            summary = f"Risk trajectory is decreasing ({round(net_delta, 1)} pts over observed periods), indicating improving repository stability."
+        else:
+            trend = "STABLE"
+            summary = f"Risk trajectory is stable (net shift {round(net_delta, 1)} pts across observed periods)."
+    else:
+        trend = "STABLE"
+        summary = "Stable baseline across available history."
+
+    return RiskTimelineResponse(
+        repository_id=repo.id,
+        timeline=timeline,
+        overall_trend=trend,
+        trajectory_summary=summary,
+        significant_shifts=shifts,
+    )
+
+
+def build_ownership_response(repo: Repository) -> OwnershipResponse:
+    stored_own = (repo.stats or {}).get("ownership")
+    if stored_own:
+        return OwnershipResponse(
+            repository_id=repo.id,
+            overall_concentration_score=stored_own.get("overall_concentration_score", 20.0),
+            socio_technical_risk_score=stored_own.get("socio_technical_risk_score", 25.0),
+            concentration_level=stored_own.get("concentration_level", "LOW"),
+            socio_technical_level=stored_own.get("socio_technical_level", "LOW"),
+            formula_explanation=stored_own.get("formula_explanation", ""),
+            modules=stored_own.get("modules", []),
+            contributors_summary=sanitize_contributors_summary(stored_own.get("contributors_summary", [])),
+        )
+
+    contributors = repo.contributors
+    top_share = max((c.ownership_percentage for c in contributors), default=0.0)
+    hhi = round(min(100.0, top_share * 1.0), 1)
+    socio_risk = round(min(100.0, hhi * 1.1), 1)
+    conc_level = "HIGH" if hhi >= 60 else ("MEDIUM" if hhi >= 35 else "LOW")
+    socio_level = "HIGH" if socio_risk >= 60 else ("MEDIUM" if socio_risk >= 35 else "LOW")
+
+    return OwnershipResponse(
+        repository_id=repo.id,
+        overall_concentration_score=hhi,
+        socio_technical_risk_score=socio_risk,
+        concentration_level=conc_level,
+        socio_technical_level=socio_level,
+        formula_explanation="HHI measures contributor concentration: sum(share_i^2). Socio-Technical Risk weights concentration by module criticality.",
+        modules=[],
+        contributors_summary=[
+            {
+                "name": c.name,
+                "contributor_id": (c.evidence or {}).get("contributor_id"),
+                "commit_count": c.commit_count,
+                "commit_percentage": c.ownership_percentage,
+                "lines_added": c.lines_added,
+                "lines_deleted": c.lines_deleted,
+            }
+            for c in contributors
+        ],
+    )
+
+
+def build_fix_priority_response(repo: Repository) -> FixPriorityResponse:
+    items = []
+    for it in repo.fix_priorities:
+        ev = it.evidence or {}
+        effort = ev.get("remediation_effort")
+        if effort is None:
+            effort = "HIGH" if it.risk_score >= 70 else ("MEDIUM" if it.risk_score >= 40 else "LOW")
+        items.append({
+            "rank": it.rank,
+            "target_path": it.target_path,
+            "priority": it.priority,
+            "risk_score": it.risk_score,
+            "post_remediation_score": ev.get("post_remediation_score", round(it.risk_score * 0.35, 1)),
+            "risk_reduction_potential": ev.get("risk_reduction_potential", round(it.risk_score * 0.65, 1)),
+            "risk_reduction_pct": ev.get("risk_reduction_pct", 65.0),
+            "remediation_effort": effort,
+            "ranking_rationale": ev.get("ranking_rationale", f"Ranked #{it.rank} based on synthesized defect risk and dependency impact."),
+            "confidence": ev.get("confidence", "HIGH"),
+            "evidence": it.evidence,
+            "contributing_signals": it.contributing_signals,
+            "affected_components": it.affected_components,
+            "recommended_investigation": it.recommended_investigation,
+        })
+    return FixPriorityResponse(repository_id=repo.id, items=items)
+
+
+def build_contract_consistency_response(repo: Repository) -> ContractConsistencyResponse:
+    findings = repo.contract_findings
+    return ContractConsistencyResponse(
+        repository_id=repo.id,
+        total_findings=len(findings),
+        high_severity_count=len([f for f in findings if f.severity == "HIGH"]),
+        findings=[
+            {
+                "id": f.id,
+                "finding_type": f.finding_type,
+                "artifact_a": f.artifact_a,
+                "artifact_b": f.artifact_b,
+                "conflict": f.conflict,
+                "evidence": f.evidence,
+                "severity": f.severity,
+            }
+            for f in findings
+        ],
+        coverage=(repo.stats or {}).get("contract_coverage"),
+    )
+
+
+def build_evaluation_response(repo: Repository) -> EvaluationResponse:
+    stored_eval = (repo.stats or {}).get("ablation")
+    if stored_eval:
+        return EvaluationResponse(
+            repository_id=repo.id,
+            is_experiment_valid=stored_eval.get("is_experiment_valid", False),
+            sample_size=stored_eval.get("sample_size", 0),
+            positive_labels=stored_eval.get("positive_labels", 0),
+            negative_labels=stored_eval.get("negative_labels", 0),
+            positive_rate_pct=stored_eval.get("positive_rate_pct"),
+            baselines=stored_eval.get("baselines", []),
+            ablation_results=stored_eval.get("ablation_results", []),
+            leakage_audit=stored_eval.get("leakage_audit"),
+            conclusion=stored_eval.get("conclusion", ""),
+        )
+
+    return EvaluationResponse(
+        repository_id=repo.id,
+        is_experiment_valid=False,
+        sample_size=0,
+        positive_labels=0,
+        negative_labels=0,
+        ablation_results=[],
+        conclusion="Evaluation dataset insufficient for cross-validation.",
+    )

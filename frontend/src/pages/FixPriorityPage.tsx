@@ -3,6 +3,7 @@ import { ArrowUpDown, Search } from 'lucide-react';
 import { EvidenceData, FixPriorityItem } from '../types';
 import { RiskBadge } from '../components/RiskBadge';
 import { EmptyState, ErrorState, PageSkeleton } from '../components/PageStates';
+import { filterAndSortFixPriorities, SortField, SortOrder } from '../utils/fixPriorityUtils';
 
 interface FixPriorityPageProps {
   items: FixPriorityItem[];
@@ -12,10 +13,7 @@ interface FixPriorityPageProps {
   onViewEvidence: (title: string, category: string, evidence: EvidenceData) => void;
 }
 
-type SortField = 'rank' | 'target_path' | 'risk_score' | 'risk_reduction_potential' | 'remediation_effort';
-type SortOrder = 'asc' | 'desc';
-
-const EFFORT_WEIGHT: Record<string, number> = { LOW: 1, MEDIUM: 2, HIGH: 3 };
+type FixSortField = SortField;
 
 export const FixPriorityPage: React.FC<FixPriorityPageProps> = ({
   items,
@@ -27,39 +25,21 @@ export const FixPriorityPage: React.FC<FixPriorityPageProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [priorityFilter, setPriorityFilter] = useState<string>('ALL');
   const [effortFilter, setEffortFilter] = useState<string>('ALL');
-  const [sortField, setSortField] = useState<SortField>('rank');
+  const [sortField, setSortField] = useState<FixSortField>('rank');
   const [sortOrder, setSortOrder] = useState<SortOrder>('asc');
 
-  const filteredAndSorted = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    const filtered = items.filter((item) => {
-      if (priorityFilter !== 'ALL' && item.priority !== priorityFilter) return false;
-      const effort = item.remediation_effort || 'MEDIUM';
-      if (effortFilter !== 'ALL' && effort !== effortFilter) return false;
-      if (q) {
-        const matchesPath = item.target_path.toLowerCase().includes(q);
-        const matchesComponent = item.affected_components.some((c) => c.toLowerCase().includes(q));
-        if (!matchesPath && !matchesComponent) return false;
-      }
-      return true;
-    });
-
-    return [...filtered].sort((a, b) => {
-      let cmp = 0;
-      if (sortField === 'rank') {
-        cmp = a.rank - b.rank;
-      } else if (sortField === 'target_path') {
-        cmp = a.target_path.localeCompare(b.target_path);
-      } else if (sortField === 'risk_score') {
-        cmp = a.risk_score - b.risk_score;
-      } else if (sortField === 'risk_reduction_potential') {
-        cmp = (a.risk_reduction_potential ?? 0) - (b.risk_reduction_potential ?? 0);
-      } else if (sortField === 'remediation_effort') {
-        cmp = (EFFORT_WEIGHT[a.remediation_effort || 'MEDIUM'] ?? 2) - (EFFORT_WEIGHT[b.remediation_effort || 'MEDIUM'] ?? 2);
-      }
-      return sortOrder === 'asc' ? cmp : -cmp;
-    });
-  }, [items, searchQuery, priorityFilter, effortFilter, sortField, sortOrder]);
+  const filteredAndSorted = useMemo(
+    () =>
+      filterAndSortFixPriorities(
+        items,
+        searchQuery,
+        priorityFilter,
+        effortFilter,
+        sortField,
+        sortOrder
+      ),
+    [items, searchQuery, priorityFilter, effortFilter, sortField, sortOrder]
+  );
 
   if (isLoading) return <PageSkeleton cards={3} />;
   if (error) return <ErrorState message={error} onRetry={onRetry} />;

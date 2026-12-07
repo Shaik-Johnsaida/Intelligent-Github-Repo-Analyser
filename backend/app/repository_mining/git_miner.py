@@ -1,35 +1,32 @@
-import hashlib
 import logging
-import re
 import subprocess
 import time
 from collections import defaultdict
 from typing import Optional
+
 from app.config import settings
 from app.repository_mining.cloner import AnalysisTimeoutError, check_deadline
+from app.repository_mining.git_miner_helpers import (
+    DEFECT_REGEX,
+    ISSUE_TRACKER_REGEX,
+    MAX_CO_CHANGE_FILES_PER_COMMIT,
+    REFACTOR_REGEX,
+    hash_author_identifier,
+    normalize_iso_timestamp,
+    parse_numstat_lines,
+    record_co_changes,
+    resolve_author_identity,
+)
 
 logger = logging.getLogger(__name__)
-
-MAX_CO_CHANGE_FILES_PER_COMMIT = 50
-
-# Strict word-boundary patterns to prevent false positives (e.g. "prefix", "fixtures", "postfix")
-DEFECT_REGEX = re.compile(
-    r"\b(fix|fixed|fixes|bug|bugs|patch|patched|defect|defects|crash|crashes|fault|faults|regression|resolve|resolved|closes|closed)\b",
-    re.IGNORECASE
-)
-ISSUE_TRACKER_REGEX = re.compile(
-    r"(?:fixes\s+#\d+|closes\s+#\d+|resolves\s+#\d+|#\d+|gh-\d+|issue-\d+|[a-zA-Z]{2,}-\d+)",
-    re.IGNORECASE
-)
-REFACTOR_REGEX = re.compile(
-    r"\b(refactor|refactoring|cleanup|clean-up|reorganize|restructure|simplify)\b",
-    re.IGNORECASE
-)
-
-
-def hash_author_identifier(identifier: str) -> str:
-    """Produces a short non-reversible hash for internal author correlation."""
-    return hashlib.sha256(identifier.strip().lower().encode("utf-8")).hexdigest()[:12]
+__all__ = [
+    "DEFECT_REGEX",
+    "ISSUE_TRACKER_REGEX",
+    "REFACTOR_REGEX",
+    "MAX_CO_CHANGE_FILES_PER_COMMIT",
+    "hash_author_identifier",
+    "GitHistoryMiner",
+]
 
 
 class GitHistoryMiner:
@@ -86,14 +83,13 @@ class GitHistoryMiner:
         refactor_commits = []
         verified_issue_fixes = 0
         heuristic_fixes = 0
-
         total_analyzed = 0
+
         try:
             if progress_callback:
                 progress_callback("Mining commit history", 58.0)
 
-            raw_log = self._run_git_log(deadline)
-            for record in raw_log.split("\x1e"):
+            for record in self._run_git_log(deadline).split("\x1e"):
                 if not record:
                     continue
                 check_deadline(deadline)
@@ -113,77 +109,32 @@ class GitHistoryMiner:
                 is_refactor = bool(REFACTOR_REGEX.search(msg))
 
                 if is_defect_fix:
-                    if has_issue_ref:
-                        verified_issue_fixes += 1
-                    else:
-                        heuristic_fixes += 1
-
+                    verified_issue_fixes += int(has_issue_ref)
+                    heuristic_fixes += int(not has_issue_ref)
                 if is_refactor:
                     refactor_commits.append(commit_hash)
 
-                email_val = (raw_email or "unknown@local").strip()
-                author_hash = hash_author_identifier(email_val)
-                name_val = (raw_name or "").strip()
-                author_name = name_val if (name_val and "@" not in name_val) else f"Contributor-{author_hash[:6]}"
-
+                author_hash, author_name = resolve_author_identity(raw_name, raw_email)
                 author_stats[author_hash]["name"] = author_name
                 author_stats[author_hash]["contributor_id"] = author_hash
                 author_stats[author_hash]["commits"] += 1
 
-                commit_insertions = 0
-                commit_deletions = 0
-                changed_files = []
-                seen_files = set()
-
-                for line in numstat_body.splitlines():
-                    if not line:
-                        continue
-                    cols = line.split("\t", 2)
-                    if len(cols) != 3:
-                        continue
-                    added_str, deleted_str, path = cols
-                    clean_path = path.strip().replace("\\", "/")
-                    if not clean_path:
-                        continue
-
-                    added = int(added_str) if added_str.isdigit() else 0
-                    deleted = int(deleted_str) if deleted_str.isdigit() else 0
-                    commit_insertions += added
-                    commit_deletions += deleted
-
-                    if clean_path not in seen_files:
-                        seen_files.add(clean_path)
-                        changed_files.append(clean_path)
-                        file_churn[clean_path]["commits"] += 1
-                        if is_defect_fix:
-                            file_churn[clean_path]["defect_fixes"] += 1
-                        author_file_mods[author_hash][clean_path] += 1
-
-                    file_churn[clean_path]["added"] += added
-                    file_churn[clean_path]["deleted"] += deleted
-
-                author_stats[author_hash]["added"] += commit_insertions
-                author_stats[author_hash]["deleted"] += commit_deletions
-
-                if 2 <= len(changed_files) <= MAX_CO_CHANGE_FILES_PER_COMMIT:
-                    for i in range(len(changed_files)):
-                        for j in range(i + 1, len(changed_files)):
-                            f1, f2 = sorted([changed_files[i], changed_files[j]])
-                            co_change_counts[f1][f2] += 1
-
-                iso_raw = committer_iso.strip()
-                if iso_raw.endswith("Z"):
-                    iso_raw = f"{iso_raw[:-1]}+00:00"
+                insertions, deletions, changed_files = parse_numstat_lines(
+                    numstat_body, is_defect_fix, author_hash, file_churn, author_file_mods
+                )
+                author_stats[author_hash]["added"] += insertions
+                author_stats[author_hash]["deleted"] += deletions
+                record_co_changes(changed_files, co_change_counts)
 
                 total_analyzed += 1
                 commits_data.append({
                     "hash": commit_hash,
                     "author_name": author_name,
                     "author_hash": author_hash,
-                    "datetime": iso_raw,
+                    "datetime": normalize_iso_timestamp(committer_iso),
                     "message": msg,
-                    "insertions": commit_insertions,
-                    "deletions": commit_deletions,
+                    "insertions": insertions,
+                    "deletions": deletions,
                     "files_changed": changed_files,
                     "is_defect_fix": is_defect_fix,
                     "has_issue_ref": has_issue_ref,
@@ -192,7 +143,6 @@ class GitHistoryMiner:
 
                 if progress_callback and total_analyzed % 100 == 0:
                     progress_callback(f"Mining commit history ({total_analyzed} commits)", 65.0)
-
         except AnalysisTimeoutError:
             raise
         except Exception as e:
@@ -212,6 +162,6 @@ class GitHistoryMiner:
                 "total_defect_commits": verified_issue_fixes + heuristic_fixes,
                 "verified_issue_fixes_count": verified_issue_fixes,
                 "heuristic_defect_fixes_count": heuristic_fixes,
-                "validation_note": "Identified from commit messages using strict word boundaries and issue tracker identifiers (#123, GH-45). Defect fixes represent maintenance activity and issue closure rather than intrinsic flaw proof."
-            }
+                "validation_note": "Identified from commit messages using strict word boundaries and issue tracker identifiers (#123, GH-45). Defect fixes represent maintenance activity and issue closure rather than intrinsic flaw proof.",
+            },
         }
